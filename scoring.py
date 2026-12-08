@@ -26,11 +26,79 @@ _DECREE_RE = re.compile(
     r"на\s+время\s+декрет\w*|на\s+период\s+отпуска\s+по\s+уходу)\b",
     re.IGNORECASE,
 )
+
+# Спорт — приоритет №1 (с защитой от ложного срабатывания «мероприят» в стройке/силовиках/складе)
+_SPORT_CORE_RE = re.compile(
+    r"\b(спорт\w*|федерац\w*|клуб\w*|турнир\w*|соревнован\w*|чемпионат\w*|сбор\w*|"
+    r"ивент\w*|event\w*|мероприят\w*)\b",
+    re.IGNORECASE,
+)
+_NON_SPORT_EVENT_CONTEXT_RE = re.compile(
+    r"\b(омон|склад\w*|\bпнр\b|\bэом\b|\bсмр\b|тепловой\s+энерг\w*|строительн\w*\s+контрол\w*|"
+    r"кабел\w*|электромонт\w*|пусконаладочн\w*)\b",
+    re.IGNORECASE,
+)
+
+# Госструктуры и квазигос: нейтрально-позитивно (без автоматического штрафа за «гос»)
+_GOV_QUASI_RE = re.compile(
+    r"\b(государственн\w*|госкорпорац\w*|минспорт\w*|ведомств\w*|межведомственн\w*|"
+    r"администрац\w*|правительств\w*|муниципальн\w*|бюджетн\w*\s+учрежден\w*|фонд\w*|грант\w*|нацпроект\w*)\b",
+    re.IGNORECASE,
+)
+
+# Магниты и антимагниты
+_MAGNET_RE = re.compile(
+    r"\b(координац\w*|подрядчик\w*|регламент\w*|бизнес-процесс\w*|процесс\w*|kpi|кпэ|smart|"
+    r"контрагент\w*|благонадежност\w*|аффилированност\w*|due\s+diligence|риск\w*|"
+    r"аналитик\w*|отчетност\w*|управленческ\w*\s+отчетност\w*|\bии\b|нейросет\w*|\bllm\b|автоматизац\w*)\b",
+    re.IGNORECASE,
+)
+_ANTIMAGNET_RE = re.compile(
+    r"\b(холодн\w*\s+звонк\w*|поиск\s+клиент\w*\s+с\s+нуля|привлечен\w*\s+клиент\w*\s+с\s+нуля|"
+    r"кадров\w*\s+делопроизводств\w*|\bкдп\b|бухгалтерск\w*\s+учет\w*|главн\w*\s+бухгалтер\w*|"
+    r"тендер\w*|закупк\w*|\b44-фз\b|\b223-фз\b|поиск\s+поставщик\w*|хозснабжен\w*|\bахо\b)\b",
+    re.IGNORECASE,
+)
+
+# Безопасность: проверки ФЛ/ЮЛ и рисков vs физ.охрана/ЧОП/СКУД/КПП, ИБ, СОТ/ПБ, погоны/МВД/ФСБ и санкционка/английский
+_DUE_DILIGENCE_RISK_RE = re.compile(
+    r"\b(проверк\w*\s+контрагент\w*|проверк\w*\s+(?:фл|юл|физическ\w*\s+лиц|юридическ\w*\s+лиц)|"
+    r"благонадежност\w*|аффилированност\w*|служебн\w*\s+проверк\w*|внутренн\w*\s+проверк\w*|оценк\w*\s+риск\w*)\b",
+    re.IGNORECASE,
+)
+_PHYSICAL_SEC_RE = re.compile(
+    r"\b(физическ\w*\s+безопасност\w*|\bчоп\b|\bкпп\b|\bскуд\b|\bучо\b|\bлко\b|охран\w*|пропускн\w*\s+режим\w*)\b",
+    re.IGNORECASE,
+)
+_INFO_SEC_RE = re.compile(
+    r"\b(информационн\w*\s+безопасност\w*|инфосек|infosec|\bdlp\b|\bsiem\b|кибербезопасност\w*)\b",
+    re.IGNORECASE,
+)
+_HSE_SEC_RE = re.compile(
+    r"\b(охрана\s+труд\w*|\bсот\b|промышленн\w*\s+безопасност\w*|пожарн\w*\s+безопасност\w*|\bпб\b|"
+    r"экологическ\w*\s+безопасност\w*|допуск\w*\s+по\s+электробезопасност\w*|удостоверен\w*\s+по\s+охране\s+труд\w*)\b",
+    re.IGNORECASE,
+)
+_LAW_ENFORCEMENT_RE = re.compile(
+    r"\b(опыт\s+(?:служб\w*|работ\w*)\s+в\s+(?:мвд|фсб|ск|прокуратур\w*|правоохранительн\w*\s+орган\w*)|"
+    r"бывш\w*\s+сотрудник\w*\s+(?:мвд|фсб|правоохранительн\w*)|служба\s+в\s+органах|в\s+погонах)\b",
+    re.IGNORECASE,
+)
+_SANCTIONS_ENGLISH_RE = re.compile(
+    r"\b(санкционн\w*\s+комплаенс|sanctions\s+compliance|ofac|свободн\w*\s+владен\w*\s+английск\w*|"
+    r"fluent\s+english|upper-?intermediate\s+english|английск\w*\s+язык\w*\s+не\s+ниже\s+(?:b2|c1))\b",
+    re.IGNORECASE,
+)
+
+# Позиции и линейность
+_CALL_CENTER_RE = re.compile(
+    r"\b(колл?-?центр\w*|контактн\w*\s+центр\w*|прием\w*\s+заявок|входящ\w*\s+(?:звонк\w*|продаж\w*)|лини\w*\s+поддержк\w*)\b",
+    re.IGNORECASE,
+)
 _MGMT_COORD_RE = re.compile(
     r"\b(операционн\w*\s+директор|\bcoo\b|исполнительн\w*\s+директор|руководител\w*\s+направлени\w*|"
-    r"руководител\w*\s+проект\w*|руководител\w*\s+отдел\w*|организационн\w*\s+развити\w*|"
-    r"регламент\w*|бизнес-процесс\w*|координац\w*|подрядчик\w*|управленческ\w*\s+отчетност\w*|"
-    r"\bии\b|нейросет\w*|\bllm\b)\b",
+    r"руководител\w*\s+проект\w*|руководител\w*\s+отдел\w*|заместител\w*\s+генеральн\w*\s+директор\w*|"
+    r"регламент\w*|бизнес-процесс\w*|координац\w*|подрядчик\w*|управленческ\w*\s+отчетност\w*)\b",
     re.IGNORECASE,
 )
 _JUNIOR_SALES_RE = re.compile(
@@ -42,8 +110,8 @@ _EXP_1_3_RE = re.compile(
     re.IGNORECASE,
 )
 _GREEN_ZONE_RE = re.compile(
-    r"\b(координац\w*|подрядчик\w*|дочерн\w*|регламент\w*|процесс\w*|kpi|кпэ|smart|"
-    r"контрагент\w*|комплаенс\w*|compliance|безопасн\w*|риск\w*|аналитик\w*|"
+    r"\b(координац\w*|подрядчик\w*|регламент\w*|процесс\w*|kpi|кпэ|smart|"
+    r"контрагент\w*|комплаенс\w*|compliance|риск\w*|аналитик\w*|"
     r"мероприят\w*|ивент\w*|event|площадк\w*|объект\w*|спорт\w*|ии|нейросет\w*)\b",
     re.IGNORECASE,
 )
@@ -59,10 +127,161 @@ _SPORT_RETAIL_RE = re.compile(
     r"\b(директор\s+спортивн\w*\s+магазин\w*|спортивн\w*\s+магазин\w*)\b",
     re.IGNORECASE,
 )
+_RESTAURANT_NON_SPORT_RE = re.compile(
+    r"\b(ресторан\w*|караоке|кафе|пиццери\w*|общепит\w*|су-?шеф|официант\w*)\b",
+    re.IGNORECASE,
+)
 _RELOC_OR_TRAVEL_RE = re.compile(
     r"\b(релокац\w*|переезд\w*|командировк\w*|разъездн\w*)\b",
     re.IGNORECASE,
 )
+
+DEFAULT_PROFILE_SKILLS: dict[str, list[str]] = {
+    "P1": [
+        "спортивные проекты",
+        "организация мероприятий",
+        "турниры и соревнования",
+        "работа с федерациями",
+        "спортивные клубы",
+        "координация подрядчиков",
+        "регламенты и процессы",
+        "бюджет и сметы",
+        "kpi / kpi-отчётность",
+        "аналитика и отчётность",
+    ],
+    "P2": [
+        "спортивные объекты",
+        "управление площадками",
+        "эксплуатация и аренда",
+        "спонсорство и партнёрства",
+        "коммерческие переговоры",
+        "согласование договоров",
+        "координация подрядчиков",
+        "инфраструктура и регламенты",
+    ],
+    "P3": [
+        "проверка контрагентов",
+        "проверка фл и юл",
+        "благонадёжность и аффилированность",
+        "due diligence",
+        "оценка рисков",
+        "контур.фокус / спарк / базы данных",
+        "служебные проверки",
+        "аналитические справки",
+        "регламенты и комплаенс",
+        "ии-инструменты",
+    ],
+    "P4": [
+        "развитие партнёрств",
+        "партнёрская сеть",
+        "ключевые клиенты (b2b / корпоративные)",
+        "переговоры с лпр",
+        "сопровождение сделок",
+        "договоры и согласования",
+        "презентации и коммерческие предложения",
+        "аналитика и отчётность",
+    ],
+    "P5": [
+        "операционное управление",
+        "координация процессов",
+        "регламенты и стандарты",
+        "smart и kpi",
+        "управление проектами",
+        "контроль сроков и подрядчиков",
+        "взаимодействие подразделений",
+        "аналитика и отчётность",
+        "ии-инструменты",
+    ],
+}
+
+SKILL_PATTERNS: dict[str, str] = {
+    "спортивные проекты": r"\bспорт\w*\s+проект\w*|\bспортивн\w*",
+    "организация мероприятий": r"\bмероприят\w*|\bивент\w*|\bevent\w*",
+    "турниры и соревнования": r"\bтурнир\w*|\bсоревнован\w*|\bчемпионат\w*|\bсбор\w*",
+    "работа с федерациями": r"\bфедерац\w*|\bассоциац\w*|\bлиг\w*",
+    "спортивные клубы": r"\bклуб\w*|\bспортивн\w*\s+центр\w*",
+    "спортивные объекты": r"\bспортивн\w*\s+объект\w*|\bарен\w*|\bстадион\w*|\bкомплекс\w*",
+    "управление площадками": r"\bплощадк\w*|\bобъект\w*|\bуправлен\w*\s+объект\w*",
+    "эксплуатация и аренда": r"\bэксплуатац\w*|\bаренд\w*|\bинфраструктур\w*",
+    "спонсорство и партнёрства": r"\bспонсор\w*|\bпартнерств\w*|\bпартнёрств\w*",
+    "коммерческие переговоры": r"\bпереговор\w*|\bкоммерческ\w*",
+    "согласование договоров": r"\bдоговор\w*|\bсогласован\w*|\bконтракт\w*",
+    "координация подрядчиков": r"\bкоординац\w*|\bподрядчик\w*|\bсубподрядчик\w*",
+    "регламенты и процессы": r"\bрегламент\w*|\bбизнес-процесс\w*|\bпроцесс\w*",
+    "бюджет и сметы": r"\bбюджет\w*|\bсмет\w*|\bфинанс\w*|\bплан-факт\w*",
+    "kpi / kpi-отчётность": r"\bkpi\b|\bкпэ\b|\bsmart\b",
+    "аналитика и отчётность": r"\bаналитик\w*|\bотчетност\w*|\bотчётност\w*|\bотчет\w*|\bотчёт\w*",
+    "инфраструктура и регламенты": r"\bинфраструктур\w*|\bрегламент\w*",
+    "проверка контрагентов": r"\bпроверк\w*\s+контрагент\w*|\bконтрагент\w*",
+    "проверка фл и юл": r"\bпроверк\w*\s+(?:фл|юл|физическ\w*\s+лиц|юридическ\w*\s+лиц)|\bфл\b|\bюл\b",
+    "благонадёжность и аффилированность": r"\bблагонадежност\w*|\bблагонадёжност\w*|\bаффилированност\w*",
+    "due diligence": r"\bdue\s+diligence\b|\bдью\s+дилидженс\b",
+    "оценка рисков": r"\bриск\w*|\bоценк\w*\s+риск\w*|\bуправлен\w*\s+риск\w*",
+    "контур.фокус / спарк / базы данных": r"\bконтур\w*|\bфокус\b|\bспарк\b|\bкронос\b|\bсбис\b|\bбаз\w*\s+данн\w*",
+    "служебные проверки": r"\bслужебн\w*\s+проверк\w*|\bвнутренн\w*\s+проверк\w*|\bрасследован\w*",
+    "аналитические справки": r"\bсправк\w*|\bзаключен\w*|\bаналитическ\w*",
+    "регламенты и комплаенс": r"\bкомплаенс\b|\bcompliance\b|\bрегламент\w*",
+    "ии-инструменты": r"\bии\b|\bнейросет\w*|\bllm\b|\bchatgpt\b|\bавтоматизац\w*",
+    "развитие партнёрств": r"\bразвит\w*\s+партнер\w*|\bразвит\w*\s+партнёр\w*|\bпартнер\w*|\bпартнёр\w*",
+    "партнёрская сеть": r"\bпартнерск\w*\s+сет\w*|\bпартнёрск\w*\s+сет\w*",
+    "ключевые клиенты (b2b / корпоративные)": r"\bключев\w*\s+клиент\w*|\bкорпоративн\w*|\bb2b\b|\bkam\b|\bkey\s+account\b",
+    "переговоры с лпр": r"\bпереговор\w*|\bлпр\b|\bлвпр\b",
+    "сопровождение сделок": r"\bсопровожден\w*|\bсделк\w*",
+    "договоры и согласования": r"\bдоговор\w*|\bсогласован\w*",
+    "презентации и коммерческие предложения": r"\bпрезентац\w*|\bкоммерческ\w*\s+предложен\w*|\bкп\b",
+    "операционное управление": r"\bоперационн\w*\s+управлен\w*|\bоперационн\w*\s+директор\w*|\bcoo\b",
+    "координация процессов": r"\bкоординац\w*|\bпроцесс\w*",
+    "регламенты и стандарты": r"\bрегламент\w*|\bстандарт\w*",
+    "smart и kpi": r"\bsmart\b|\bkpi\b|\bкпэ\b",
+    "управление проектами": r"\bуправлен\w*\s+проект\w*|\bруководител\w*\s+проект\w*|\bproject\s+manager\b",
+    "контроль сроков и подрядчиков": r"\bсрок\w*|\bподрядчик\w*|\bконтрол\w*",
+    "взаимодействие подразделений": r"\bвзаимодейств\w*|\bподразделен\w*",
+}
+
+
+def analyze_profile_skills(profile: dict[str, Any], full_text: str) -> dict[str, Any]:
+    p_code = str(profile.get("code") or "")
+    configured_skills = profile.get("skills")
+    skills = (
+        [str(s).strip() for s in configured_skills if str(s).strip()]
+        if isinstance(configured_skills, list) and configured_skills
+        else DEFAULT_PROFILE_SKILLS.get(p_code, [])
+    )
+    if not skills:
+        return {
+            "match_pct": 0,
+            "matched_skills": [],
+            "missing_skills": [],
+            "summary": "",
+        }
+
+    matched: list[str] = []
+    missing: list[str] = []
+    for sk in skills:
+        key_l = sk.lower()
+        pat = SKILL_PATTERNS.get(key_l) or (
+            r"\b" + re.escape(key_l.split(" (")[0].strip()) + r"\w*"
+        )
+        if re.search(pat, full_text, flags=re.IGNORECASE):
+            matched.append(sk)
+        else:
+            missing.append(sk)
+
+    match_pct = int(round((len(matched) / len(skills)) * 100))
+    label = p_code or str(profile.get("name") or "")
+    summary = (
+        f"Навыки {label}: {match_pct}% ({len(matched)}/{len(skills)})"
+        f" | совпали: {', '.join(matched[:5]) or 'нет'}"
+    )
+    if missing:
+        summary += f" | пробелы: {', '.join(missing[:3])}"
+
+    return {
+        "match_pct": match_pct,
+        "matched_skills": matched,
+        "missing_skills": missing,
+        "summary": summary,
+    }
 
 
 def _strip_html(text: str | None) -> str:
@@ -78,6 +297,42 @@ def _get_description_raw(vacancy: dict[str, Any]) -> str:
         if isinstance(val, str) and val.strip():
             return val
     return ""
+
+
+def _extract_snippets(desc_raw: str) -> tuple[str, str]:
+    clean = _HTML_TAG_RE.sub(" ", str(desc_raw or ""))
+    lines = [_SPACE_RE.sub(" ", ln).strip() for ln in clean.splitlines() if _SPACE_RE.sub(" ", ln).strip()]
+    duties: list[str] = []
+    reqs: list[str] = []
+    mode = ""
+    for ln in lines:
+        low = ln.lower()
+        if re.search(r"^(обязанност\w*|задач\w*|функционал\w*)", low):
+            mode = "duties"
+            ln_clean = re.sub(r"^(обязанност\w*|задач\w*|функционал\w*)\s*:?\s*", "", ln, flags=re.IGNORECASE).strip()
+            if ln_clean:
+                duties.append(ln_clean)
+            continue
+        if re.search(r"^(требован\w*|пожелан\w*|ожидани\w*)", low):
+            mode = "reqs"
+            ln_clean = re.sub(r"^(требован\w*|пожелан\w*|ожидани\w*)\s*:?\s*", "", ln, flags=re.IGNORECASE).strip()
+            if ln_clean:
+                reqs.append(ln_clean)
+            continue
+        if re.search(r"^(услов\w*|мы\s+предлага\w*|что\s+предлага\w*)", low):
+            mode = ""
+            continue
+        if mode == "duties" and len(duties) < 3:
+            duties.append(ln)
+        elif mode == "reqs" and len(reqs) < 3:
+            reqs.append(ln)
+
+    if not duties and lines:
+        duties = lines[:2]
+    if not reqs and len(lines) > 2:
+        reqs = lines[2:4]
+
+    return " | ".join(duties)[:240], " | ".join(reqs)[:240]
 
 
 def _compile_pattern(pattern: str) -> re.Pattern[str]:
@@ -191,6 +446,7 @@ def score_vacancy(
     employment_raw = str(vacancy.get("employment") or "")
     exp_raw = str(vacancy.get("experience") or "")
 
+    has_description = bool(desc_raw.strip())
     title = _strip_html(title_raw)
     desc = _strip_html(desc_raw)
     city_label = _extract_city_strict(vacancy)
@@ -209,11 +465,12 @@ def score_vacancy(
     scoring_cfg = config.scoring
 
     msk_min = float(search_cfg.get("min_salary_moscow_mo", 200000))
-    reg_min = float(search_cfg.get("min_salary_regions_rf", 350000))
-    cis_min = float(search_cfg.get("min_salary_cis", 500000))
+    reg_min = float(search_cfg.get("min_salary_regions_rf", 300000))
+    cis_min = float(search_cfg.get("min_salary_cis", 450000))
 
     common_bonus = 0.0
     common_penalty = 0.0
+
     meta_parts: list[str] = [f"город: {city_label}", f"зона: {zone_label}"]
     if work_format:
         meta_parts.append(f"формат: {work_format}")
@@ -228,6 +485,11 @@ def score_vacancy(
 
     reasons: list[str] = [*meta_parts, f"з/п: {salary_label}"]
 
+    if not has_description:
+        no_desc_pen = float(scoring_cfg.get("missing_description_penalty", 14.0))
+        common_penalty += no_desc_pen
+        reasons.append(f"[описание не загружено] (-{no_desc_pen:g})")
+
     if est_net_rub is not None:
         if zone_code == "moscow_mo":
             if est_net_rub >= msk_min:
@@ -235,8 +497,17 @@ def score_vacancy(
                 reasons.append(f"з/п проходит порог Москва/МО {int(msk_min):,} ₽ net (+15)".replace(",", " "))
             else:
                 msk_pen = float(scoring_cfg.get("moscow_below_threshold_penalty", 14.0))
-                common_penalty += msk_pen
-                reasons.append(f"з/п ниже порога Москва/МО {int(msk_min):,} ₽ net (-{msk_pen:g})".replace(",", " "))
+                low_th = float(scoring_cfg.get("moscow_low_salary_threshold", 150000.0))
+                extra_low = float(scoring_cfg.get("moscow_low_salary_extra_penalty", 10.0))
+                if est_net_rub < low_th:
+                    total_msk_pen = msk_pen + extra_low
+                    common_penalty += total_msk_pen
+                    reasons.append(
+                        f"з/п существенно ниже порога Москва/МО ({int(est_net_rub):,} < {int(low_th):,} ₽ net) (-{total_msk_pen:g})".replace(",", " ")
+                    )
+                else:
+                    common_penalty += msk_pen
+                    reasons.append(f"з/п ниже порога Москва/МО {int(msk_min):,} ₽ net (-{msk_pen:g})".replace(",", " "))
         elif zone_code == "regions_rf":
             if est_net_rub >= reg_min:
                 common_bonus += 15.0
@@ -250,20 +521,77 @@ def score_vacancy(
                 common_bonus += 15.0
                 reasons.append(f"з/п проходит порог Зарубежье/СНГ {int(cis_min):,} ₽ net (+15)".replace(",", " "))
             else:
-                cis_pen = float(scoring_cfg.get("cis_below_threshold_penalty", 20.0))
+                cis_pen = float(scoring_cfg.get("cis_below_threshold_penalty", 18.0))
                 common_penalty += cis_pen
                 reasons.append(f"з/п ниже порога Зарубежье/СНГ {int(cis_min):,} ₽ net (-{cis_pen:g})".replace(",", " "))
     else:
-        no_sal_pen = float(scoring_cfg.get("missing_salary_penalty", 8.0))
+        no_sal_pen = float(scoring_cfg.get("missing_salary_penalty", 7.0))
         common_penalty += no_sal_pen
         reasons.append(f"[з/п не указана] (-{no_sal_pen:g})")
 
+    has_reloc_or_travel = bool(_RELOC_OR_TRAVEL_RE.search(full_text))
     if zone_code == "regions_rf":
-        has_remote_or_terms = (work_format == "удалёнка") or bool(_RELOC_OR_TRAVEL_RE.search(full_text))
-        if not has_remote_or_terms:
-            reg_loc_pen = float(scoring_cfg.get("region_no_remote_reloc_penalty", 10.0))
+        if work_format == "удалёнка" or has_reloc_or_travel:
+            common_bonus += 5.0
+            reasons.append("Регионы РФ: удалёнка/релокация/поездки (+5)")
+        else:
+            reg_loc_pen = float(scoring_cfg.get("region_no_remote_reloc_penalty", 9.0))
             common_penalty += reg_loc_pen
             reasons.append(f"Регионы РФ без удалёнки/релокации/поездок (-{reg_loc_pen:g})")
+    elif zone_code == "abroad_cis" and (work_format == "удалёнка" or has_reloc_or_travel):
+        common_bonus += 6.0
+        reasons.append("Зарубежье/СНГ: удалёнка/релокация/поездки (+6)")
+
+    # Спорт — приоритет №1 (без ложного срабатывания на стройке/силовиках/складе)
+    sport_hits = len(_SPORT_CORE_RE.findall(full_text))
+    if sport_hits and not _NON_SPORT_EVENT_CONTEXT_RE.search(full_text):
+        sport_bonus = min(14.0, round(sport_hits * 3.0, 1))
+        common_bonus += sport_bonus
+        reasons.append(f"спорт/мероприятия приоритет №1 (+{sport_bonus:g})")
+
+    if _GOV_QUASI_RE.search(full_text):
+        common_bonus += 4.0
+        reasons.append("гос/квазигос контур (+4)")
+
+    magnet_hits = len(_MAGNET_RE.findall(full_text))
+    if magnet_hits:
+        mag_bonus = min(10.0, round(magnet_hits * 1.4, 1))
+        common_bonus += mag_bonus
+        reasons.append(f"магниты процессов/аналитики/ИИ (+{mag_bonus:g})")
+
+    if _ANTIMAGNET_RE.search(full_text):
+        common_penalty += 11.0
+        reasons.append("антимагнит (холодные продажи/КДП/бухучёт/закупки-АХО) (-11)")
+
+    has_mgmt_coord = bool(_MGMT_COORD_RE.search(full_text))
+    if _DUE_DILIGENCE_RISK_RE.search(full_text):
+        common_bonus += 6.0
+        reasons.append("проверки контрагентов/ФЛ/ЮЛ и риски (+6)")
+
+    if _PHYSICAL_SEC_RE.search(full_text) and not has_mgmt_coord:
+        common_penalty += 12.0
+        reasons.append("физ.безопасность/охрана/КПП без упр.контура (-12)")
+
+    if _INFO_SEC_RE.search(full_text) and not has_mgmt_coord:
+        common_penalty += 12.0
+        reasons.append("инфобез/DLP/SIEM без упр.контура (-12)")
+
+    if _HSE_SEC_RE.search(full_text) and not has_mgmt_coord:
+        common_penalty += 12.0
+        reasons.append("СОТ/ПБ/экология/допуски без упр.контура (-12)")
+
+    if _LAW_ENFORCEMENT_RE.search(full_text):
+        le_pen = float(scoring_cfg.get("law_enforcement_penalty", 8.0))
+        common_penalty += le_pen
+        reasons.append(f"требование опыта в МВД/ФСБ/органах (-{le_pen:g})")
+
+    if _SANCTIONS_ENGLISH_RE.search(full_text):
+        common_penalty += 6.0
+        reasons.append("санкционный комплаенс / строгий английский (-6)")
+
+    if _CALL_CENTER_RE.search(full_text):
+        common_penalty += 14.0
+        reasons.append("колл-центр/входящие продажи/поддержка (-14)")
 
     barrier_hits = 0
     barrier_pen = float(scoring_cfg.get("barrier_penalty", 14.0))
@@ -284,6 +612,10 @@ def score_vacancy(
         sr_pen = float(scoring_cfg.get("sport_retail_penalty", 16.0))
         common_penalty += sr_pen
         reasons.append(f"розничный спорт-ритейл (-{sr_pen:g})")
+
+    if _RESTAURANT_NON_SPORT_RE.search(full_text) and not re.search(r"\b(спорт\w*|спортивн\w*|фитнес\w*|федерац\w*)\b", full_text):
+        common_penalty += 12.0
+        reasons.append("нецелевой общепит/ресторанный блок (-12)")
 
     for pat, pen in config.global_title_penalties:
         if _compile_pattern(str(pat)).search(title):
@@ -330,10 +662,16 @@ def score_vacancy(
         common_penalty += 5.0
         reasons.append("размытая зона/рутина (-5)")
 
+    skills_bonus_max = float(scoring_cfg.get("skills_bonus_max", 6.0))
+
     best_id = 1
     best_name = "Профиль 1"
     best_score = 0.0
     best_reasons: list[str] = []
+    best_skill_summary = ""
+    best_skill_pct = 0
+    best_matched_skills: list[str] = []
+    best_missing_skills: list[str] = []
     profile_scores: dict[str, float] = {}
 
     for profile in config.profiles:
@@ -364,8 +702,13 @@ def score_vacancy(
                 raw_neg += neg_val
                 matched_tags.append(f"-{kw} (-{neg_val:g})")
 
+        skill_info = analyze_profile_skills(dict(profile), full_text)
+        skill_bonus = round((skill_info["match_pct"] / 100.0) * skills_bonus_max, 1)
+        if skill_bonus > 0:
+            matched_tags.append(f"совпадение навыков +{skill_bonus:g}")
+
         capped_pos = min(65.0, raw_pos * p_weight)
-        total_p = _clamp_0_100(capped_pos + common_bonus - common_penalty - raw_neg)
+        total_p = _clamp_0_100(capped_pos + skill_bonus + common_bonus - common_penalty - raw_neg)
 
         profile_scores[p_code] = total_p
         profile_scores[str(pid)] = total_p
@@ -375,9 +718,13 @@ def score_vacancy(
             best_id = pid
             best_name = p_name
             best_reasons = matched_tags[:8]
+            best_skill_summary = skill_info["summary"]
+            best_skill_pct = skill_info["match_pct"]
+            best_matched_skills = skill_info["matched_skills"]
+            best_missing_skills = skill_info["missing_skills"]
 
-    high_th = float(scoring_cfg.get("priority_high", 65))
-    med_th = float(scoring_cfg.get("priority_medium", 40))
+    high_th = float(scoring_cfg.get("priority_high", 72))
+    med_th = float(scoring_cfg.get("priority_medium", 52))
     if best_score >= high_th:
         priority = "high"
     elif best_score >= med_th:
@@ -385,13 +732,16 @@ def score_vacancy(
     else:
         priority = "low"
 
-    full_reasons_str = "; ".join(
-        [
-            f"рейтинг: {best_score:g}/100 ({best_name})",
-            *reasons,
-            *best_reasons,
-        ]
-    )
+    duties_snippet, reqs_snippet = _extract_snippets(desc_raw)
+
+    reason_parts = [
+        f"рейтинг: {best_score:g}/100 ({best_name})",
+        *reasons,
+    ]
+    if best_skill_summary:
+        reason_parts.append(best_skill_summary)
+    reason_parts.extend(best_reasons)
+    full_reasons_str = "; ".join(reason_parts)
 
     return {
         "scoring_version": config.scoring_version,
@@ -411,6 +761,13 @@ def score_vacancy(
         "work_format": work_format,
         "experience_norm": exp_norm,
         "is_decree": is_decree,
+        "has_description": has_description,
+        "duties_snippet": duties_snippet,
+        "reqs_snippet": reqs_snippet,
+        "skill_match_pct": best_skill_pct,
+        "skill_match_summary": best_skill_summary,
+        "matched_skills": best_matched_skills,
+        "missing_skills": best_missing_skills,
     }
 
 

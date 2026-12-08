@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 
-SCORING_VERSION: str = "mvp-5resumes-v7.2"
+SCORING_VERSION: str = "mvp-5resumes-v8.1"
 
 
 class _AttrDict(dict[str, Any]):
@@ -49,8 +49,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "min_salary_hard_floor": 150000,
         "min_salary_net": 200000,
         "min_salary_moscow_mo": 200000,
-        "min_salary_regions_rf": 350000,
-        "min_salary_cis": 500000,
+        "min_salary_regions_rf": 300000,
+        "min_salary_cis": 450000,
         "request_delay_min": 0.35,
         "request_delay_max": 0.85,
         "connect_timeout": 4.0,
@@ -59,20 +59,25 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "queries": [],
     },
     "scoring": {
-        "min_score_to_export": 45,
-        "priority_high": 65,
-        "priority_medium": 40,
+        "min_score_to_export": 62,
+        "priority_high": 72,
+        "priority_medium": 52,
         "below_floor_penalty": 12.0,
         "moscow_below_threshold_penalty": 14.0,
+        "moscow_low_salary_threshold": 150000.0,
+        "moscow_low_salary_extra_penalty": 10.0,
         "region_below_threshold_penalty": 28.0,
-        "cis_below_threshold_penalty": 20.0,
-        "missing_salary_penalty": 8.0,
-        "region_no_remote_reloc_penalty": 10.0,
+        "cis_below_threshold_penalty": 18.0,
+        "missing_salary_penalty": 7.0,
+        "missing_description_penalty": 14.0,
+        "region_no_remote_reloc_penalty": 9.0,
         "bank_fx_compliance_penalty": 14.0,
         "sport_retail_penalty": 16.0,
+        "law_enforcement_penalty": 8.0,
         "barrier_penalty": 14.0,
         "junior_sales_penalty": 12.0,
         "mgmt_coord_bonus_cap": 14.0,
+        "skills_bonus_max": 6.0,
     },
     "paths": {
         "db_path": "data/vacancies_mvp.db",
