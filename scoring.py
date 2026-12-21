@@ -56,7 +56,7 @@ _MAGNET_RE = re.compile(
 _ANTIMAGNET_RE = re.compile(
     r"\b(холодн\w*\s+звонк\w*|поиск\s+клиент\w*\s+с\s+нуля|привлечен\w*\s+клиент\w*\s+с\s+нуля|"
     r"кадров\w*\s+делопроизводств\w*|\bкдп\b|бухгалтерск\w*\s+учет\w*|главн\w*\s+бухгалтер\w*|"
-    r"тендер\w*|закупк\w*|\b44-фз\b|\b223-фз\b|поиск\s+поставщик\w*|хозснабжен\w*|\bахо\b)\b",
+    r"поиск\s+поставщик\w*|хозснабжен\w*|\bахо\b)",
     re.IGNORECASE,
 )
 
@@ -561,7 +561,7 @@ def score_vacancy(
 
     if _ANTIMAGNET_RE.search(full_text):
         common_penalty += 11.0
-        reasons.append("антимагнит (холодные продажи/КДП/бухучёт/закупки-АХО) (-11)")
+        reasons.append("антимагнит (холодные продажи/КДП/бухучёт/хозснабжение-АХО) (-11)")
 
     has_mgmt_coord = bool(_MGMT_COORD_RE.search(full_text))
     if _DUE_DILIGENCE_RISK_RE.search(full_text):
