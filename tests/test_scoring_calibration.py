@@ -198,5 +198,38 @@ class ScoringCalibrationTests(unittest.TestCase):
         self.assertIn("з/п ниже порога Регионы РФ", result["reasons"])
 
 
+    def test_gross_salary_is_normalized_before_threshold_check(self):
+        result = score_vacancy(
+            {
+                "title": "Руководитель проектов",
+                "description": "Управление проектами и координация подрядчиков.",
+                "city": "Москва",
+                "salary_from": 230000,
+                "salary_to": 300000,
+                "salary_currency": "RUB",
+                "salary_gross": True,
+            },
+            self.config,
+        )
+        # 230 000 gross -> approximately 200 100 net at the current 13% model.
+        self.assertIn("з/п проходит порог Москва/МО", result["reasons"])
+        self.assertNotIn("з/п ниже порога Москва/МО", result["reasons"])
+
+    def test_upper_bound_is_used_only_when_lower_bound_is_missing(self):
+        result = score_vacancy(
+            {
+                "title": "Руководитель проектов",
+                "description": "Управление проектами и координация подрядчиков.",
+                "city": "Москва",
+                "salary_to": 210000,
+                "salary_currency": "RUB",
+                "salary_gross": False,
+            },
+            self.config,
+        )
+        self.assertIn("з/п проходит порог Москва/МО", result["reasons"])
+        self.assertNotIn("[з/п не указана]", result["reasons"])
+
+
 if __name__ == "__main__":
     unittest.main()
