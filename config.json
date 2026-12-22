@@ -1,5 +1,5 @@
 {
-  "scoring_version": "mvp-5resumes-v8.3",
+  "scoring_version": "mvp-5resumes-v8.4",
   "paths": {
     "db_path": "data/vacancies_mvp.db",
     "excel_path": "output/vacancies_mvp.xlsx",
