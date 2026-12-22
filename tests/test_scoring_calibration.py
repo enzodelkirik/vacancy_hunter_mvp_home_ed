@@ -7,13 +7,19 @@ import re
 import unittest
 
 from config import Settings
-from scoring import _ANTIMAGNET_RE
+from scoring import _ANTIMAGNET_RE, score_vacancy
 
 
 class ScoringCalibrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.config = Settings.load("config.json")
+
+    def score(self, title, description):
+        return score_vacancy(
+            {"title": title, "description": description, "city": "Москва"},
+            self.config,
+        )
 
     def test_tender_and_procurement_are_not_global_antimagnet(self):
         for phrase in (
@@ -29,16 +35,12 @@ class ScoringCalibrationTests(unittest.TestCase):
         self.assertIsNotNone(_ANTIMAGNET_RE.search("холодные звонки"))
 
     def test_tender_department_titles_are_penalized(self):
-        patterns = [
+        tender_patterns = [
             re.compile(pattern, re.IGNORECASE)
             for pattern, _ in self.config.global_title_penalties
-        ]
-        tender_patterns = [
-            pattern for pattern, _ in self.config.global_title_penalties
             if "тендер" in pattern
         ]
         self.assertTrue(tender_patterns)
-        compiled = [re.compile(pattern, re.IGNORECASE) for pattern in tender_patterns]
         for title in (
             "Начальник отдела тендеров",
             "Руководитель тендерного отдела",
@@ -46,7 +48,7 @@ class ScoringCalibrationTests(unittest.TestCase):
             "Специалист по тендерам",
         ):
             with self.subTest(title=title):
-                self.assertTrue(any(p.search(title) for p in compiled))
+                self.assertTrue(any(p.search(title) for p in tender_patterns))
 
     def test_unrelated_titles_are_not_penalized_as_tender_roles(self):
         tender_patterns = [
@@ -84,6 +86,49 @@ class ScoringCalibrationTests(unittest.TestCase):
         ):
             with self.subTest(phrase=phrase):
                 self.assertFalse(any(p.search(phrase) for p in body_patterns))
+
+    def test_corporate_events_without_sport_do_not_receive_sport_priority_bonus(self):
+        result = self.score(
+            "Event Manager",
+            "Организация корпоративных мероприятий для сотрудников и клиентов. "
+            "Работа с площадками, подрядчиками, бюджетами и сроками.",
+        )
+        self.assertNotIn("спорт/мероприятия приоритет №1", result["reasons"])
+
+    def test_sports_tournaments_receive_sport_priority_bonus(self):
+        result = self.score(
+            "Руководитель спортивных проектов",
+            "Организация спортивных турниров и соревнований, взаимодействие "
+            "с федерациями и клубами, координация подрядчиков.",
+        )
+        self.assertIn("спорт/мероприятия приоритет №1", result["reasons"])
+
+    def test_strict_english_is_marked_as_language_risk_not_sanctions_compliance(self):
+        result = self.score(
+            "Менеджер международных проектов",
+            "Требуется свободное владение английским языком. "
+            "Работа с международными партнёрами и проектной командой.",
+        )
+        self.assertIn("языковой риск", result["reasons"].lower())
+        self.assertNotIn("санкционный комплаенс", result["reasons"].lower())
+
+    def test_sanctions_compliance_remains_a_separate_professional_requirement(self):
+        result = self.score(
+            "Специалист по комплаенсу",
+            "Опыт санкционного комплаенса, проверка по OFAC и оценка рисков.",
+        )
+        self.assertIn("санкционный комплаенс", result["reasons"].lower())
+        self.assertNotIn("языковой риск", result["reasons"].lower())
+
+    def test_all_five_profile_scores_are_preserved(self):
+        result = self.score(
+            "Руководитель проектов",
+            "Координация проектов, подрядчиков и подразделений, регламенты, "
+            "переговоры с партнёрами, аналитика и отчётность.",
+        )
+        for code in ("P1", "P2", "P3", "P4", "P5"):
+            with self.subTest(profile=code):
+                self.assertIn(code, result["profile_scores"])
 
 
 if __name__ == "__main__":
