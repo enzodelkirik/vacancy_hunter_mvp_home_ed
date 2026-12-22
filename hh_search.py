@@ -417,27 +417,31 @@ class HHSearcher:
         return ""
 
     def _extract_published_at(self, soup: BeautifulSoup) -> str:
-        # Only accept <time> elements explicitly associated with publication.
-        # Generic time tags may represent shifts, deadlines, or update timestamps.
+        # A generic <time> may describe a shift or another event. Only inspect
+        # the time element itself and its small, local metadata container.
         for time_tag in soup.find_all("time"):
-            context = time_tag
-            context_text = ""
-            for _ in range(3):
-                if context is None:
+            context = time_tag.parent
+            for _ in range(2):
+                if context is None or getattr(context, "name", None) in ("body", "html"):
                     break
                 context_text = self._clean_text(context.get_text(" ", strip=True))
-                if re.search(r"опублик", context_text, re.IGNORECASE):
-                    break
+                data_qa = str(context.get("data-qa") or "")
+                if (
+                    re.search(r"publish|publication|published", data_qa, re.IGNORECASE)
+                    or re.search(r"опублик", context_text, re.IGNORECASE)
+                ):
+                    value = time_tag.get("datetime") or time_tag.get_text(" ", strip=True)
+                    cleaned = self._clean_text(str(value or ""))
+                    if cleaned:
+                        return cleaned
                 context = context.parent
-            data_qa = " ".join(str(v) for v in (time_tag.get("data-qa"), time_tag.parent.get("data-qa") if time_tag.parent else "") if v)
-            if re.search(r"publish|publication|published", data_qa, re.IGNORECASE) or re.search(r"опублик", context_text, re.IGNORECASE):
-                value = time_tag.get("datetime") or time_tag.get_text(" ", strip=True)
-                cleaned = self._clean_text(str(value or ""))
-                if cleaned:
-                    return cleaned
 
         text = self._clean_text(soup.get_text(" ", strip=True))
-        match = re.search(r"(?:Опубликована|Опубликовано)\s*:?\s*(\d{1,2}\s+\w+\s+\d{4})", text, re.IGNORECASE)
+        match = re.search(
+            r"(?:Опубликована|Опубликовано)\\s*:?\\s*(\\d{1,2}\\s+\\w+\\s+\\d{4})",
+            text,
+            re.IGNORECASE,
+        )
         return match.group(1) if match else ""
 
     def _extract_description(self, soup: BeautifulSoup) -> str:
