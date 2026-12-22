@@ -130,6 +130,73 @@ class ScoringCalibrationTests(unittest.TestCase):
             with self.subTest(profile=code):
                 self.assertIn(code, result["profile_scores"])
 
+    def test_moscow_salary_below_target_gets_moderate_penalty(self):
+        result = score_vacancy(
+            {
+                "title": "Руководитель проектов",
+                "description": "Управление проектами и координация подрядчиков.",
+                "city": "Москва",
+                "salary_from": 180000,
+                "salary_currency": "RUB",
+                "salary_gross": False,
+            },
+            self.config,
+        )
+        self.assertIn("з/п ниже порога Москва/МО", result["reasons"])
+        self.assertNotIn("существенно ниже порога", result["reasons"])
+
+    def test_very_low_moscow_salary_gets_additional_penalty(self):
+        result = score_vacancy(
+            {
+                "title": "Руководитель проектов",
+                "description": "Управление проектами и координация подрядчиков.",
+                "city": "Москва",
+                "salary_from": 120000,
+                "salary_currency": "RUB",
+                "salary_gross": False,
+            },
+            self.config,
+        )
+        self.assertIn("з/п существенно ниже порога Москва/МО", result["reasons"])
+
+    def test_missing_salary_is_not_excluded_and_receives_small_penalty(self):
+        result = self.score(
+            "Руководитель спортивных проектов",
+            "Организация спортивных турниров, работа с федерациями и подрядчиками.",
+        )
+        self.assertIn("[з/п не указана] (-7)", result["reasons"])
+        self.assertIn("P1", result["profile_scores"])
+
+    def test_salary_range_is_evaluated_by_guaranteed_lower_bound(self):
+        result = score_vacancy(
+            {
+                "title": "Руководитель проектов",
+                "description": "Управление проектами и координация подрядчиков.",
+                "city": "Москва",
+                "salary_from": 150000,
+                "salary_to": 250000,
+                "salary_currency": "RUB",
+                "salary_gross": False,
+            },
+            self.config,
+        )
+        self.assertIn("з/п ниже порога Москва/МО", result["reasons"])
+        self.assertNotIn("з/п проходит порог Москва/МО", result["reasons"])
+
+    def test_regions_salary_uses_separate_higher_threshold(self):
+        result = score_vacancy(
+            {
+                "title": "Руководитель проектов",
+                "description": "Управление проектами и координация подрядчиков.",
+                "city": "Казань",
+                "salary_from": 300000,
+                "salary_currency": "RUB",
+                "salary_gross": False,
+            },
+            self.config,
+        )
+        self.assertIn("з/п ниже порога Регионы РФ", result["reasons"])
+
 
 if __name__ == "__main__":
     unittest.main()
