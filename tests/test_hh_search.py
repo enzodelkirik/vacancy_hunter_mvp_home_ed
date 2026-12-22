@@ -79,5 +79,47 @@ class HHSearchParserTests(unittest.TestCase):
         self.assertEqual(len(normalized), len(set(normalized)))
 
 
+    def test_search_continues_after_failed_query_and_respects_card_limit(self):
+        settings = Settings.load("config.json")
+        settings.queries = ["first", "broken", "second", "third"]
+        settings.search["max_cards_per_run"] = 2
+        searcher = HHSearcher(settings)
+        searcher._sleep = lambda: None
+
+        calls = []
+
+        def fake_search_query(query):
+            calls.append(query)
+            if query == "broken":
+                raise RuntimeError("temporary HTTP 503")
+            index = len([item for item in calls if item != "broken"])
+            return [{
+                "vacancy_id": str(1000 + index),
+                "title": "Руководитель спортивных проектов",
+                "company": f"Компания {index}",
+                "area": "Москва",
+                "url": f"https://hh.ru/vacancy/{1000 + index}",
+                "source_queries": [query],
+                "raw_text": "",
+            }]
+
+        searcher.search_query = fake_search_query
+        searcher._load_vacancy_details = lambda vacancy: {
+            **vacancy,
+            "raw_text": "Тестовое описание",
+        }
+
+        loaded, stats = searcher.search_all_with_stats()
+
+        self.assertEqual(calls, ["first", "broken", "second", "third"])
+        self.assertEqual(len(loaded), 2)
+        self.assertEqual(stats["query_count"], 4)
+        self.assertEqual(stats["failed_query_count"], 1)
+        self.assertEqual(stats["failed_queries"][0]["query"], "broken")
+        self.assertEqual(stats["deferred_count"], 1)
+        self.assertEqual(stats["max_cards_per_run"], 2)
+        self.assertEqual(stats["loaded_count"], 2)
+
+
 if __name__ == "__main__":
     unittest.main()
