@@ -42,8 +42,9 @@ class SearchFailureGuardTests(unittest.TestCase):
             },
         )
 
-        run_search(self.settings, self.root / "search.log")
+        result = run_search(self.settings, self.root / "search.log")
 
+        self.assertFalse(result)
         db.get_existing_ids_with_details.assert_called_once_with()
         db.upsert_vacancy.assert_not_called()
         db.get_all_vacancies.assert_not_called()
@@ -73,8 +74,9 @@ class SearchFailureGuardTests(unittest.TestCase):
             },
         )
 
-        run_search(self.settings, self.root / "search.log")
+        result = run_search(self.settings, self.root / "search.log")
 
+        self.assertTrue(result)
         db.get_all_vacancies.assert_called_once_with()
         reporter_class.return_value.export_excel.assert_called_once_with([])
         reporter_class.return_value.export_markdown.assert_called_once_with([])
