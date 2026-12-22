@@ -162,6 +162,40 @@ class HHSearchParserTests(unittest.TestCase):
         self.assertIn("Управление спортивными проектами.", parsed["raw_text"])
         self.assertEqual(parsed["published_at"], "2026-12-20T10:00:00+0300")
 
+    def test_publication_date_does_not_take_unrelated_first_time_element(self):
+        html = """
+        <html><body>
+          <time datetime="2026-12-22T09:00:00+0300">Время смены</time>
+          <div data-qa="vacancy-publication-date">
+            Опубликована <time datetime="2026-12-20T10:00:00+0300"></time>
+          </div>
+        </body></html>
+        """
+        soup = BeautifulSoup(html, "html.parser")
+        self.assertEqual(
+            self.searcher._extract_published_at(soup),
+            "2026-12-20T10:00:00+0300",
+        )
+
+    def test_publication_date_returns_empty_when_only_unrelated_time_exists(self):
+        soup = BeautifulSoup(
+            '<time datetime="2026-12-22T09:00:00+0300">Время смены</time>',
+            "html.parser",
+        )
+        self.assertEqual(self.searcher._extract_published_at(soup), "")
+
+    def test_label_extraction_does_not_consume_large_unrelated_parent(self):
+        html = """
+        <div>
+          <div><span>Занятость</span><span>Полная занятость</span></div>
+          <div><span>График работы</span><span>5/2</span></div>
+          <div>Дополнительная информация, не относящаяся к графику.</div>
+        </div>
+        """
+        soup = BeautifulSoup(html, "html.parser")
+        self.assertEqual(self.searcher._extract_field_by_label(soup, r"Занятость"), "Полная занятость")
+        self.assertEqual(self.searcher._extract_field_by_label(soup, r"График\s+работы"), "5/2")
+
     def test_security_vacancy_text_is_not_mistaken_for_a_captcha_page(self):
         html = """
         <html><body>
