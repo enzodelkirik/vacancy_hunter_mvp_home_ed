@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
 from html import unescape
@@ -213,55 +214,191 @@ class ReportGenerator:
         excel_default = _cfg_str(self.settings.paths, "excel_path", "output/vacancies_mvp.xlsx")
         target = Path(output_path or excel_default)
         target.parent.mkdir(parents=True, exist_ok=True)
-
         min_export = _cfg_float(self.settings.scoring, "min_score_to_export", 62.0)
-
+        enriched = [_enrich_display_fields(v) for v in vacancies]
+        active = [v for v in enriched if _normalize_status(v.get("status")) not in HANDLED_STATUSES]
+        handled = [v for v in enriched if _normalize_status(v.get("status")) in HANDLED_STATUSES]
+        active.sort(key=_score_val, reverse=True)
+        handled.sort(key=_score_val, reverse=True)
+        priority = [v for v in active if _score_val(v) >= min_export]
+        profile_codes = [f"P{i}" for i in range(1, 6)]
         headers = [
-            "Баллы",
-            "Приоритет",
-            "Статус",
-            "Вакансия",
-            "Компания",
-            "Зарплата",
-            "Город",
-            "Зона",
-            "Формат",
-            "Опыт",
-            "Рекомендуемое резюме",
-            "Совпадение навыков",
-            "Обязанности (выдержка)",
-            "Требования (выдержка)",
-            "Причины / маркеры",
-            "Ссылка",
-            "ID",
+            "Баллы", "Приоритет", "Статус", "Вакансия", "Компания", "Зарплата (как в объявлении)",
+            "Фикс. от", "Фикс. до", "Тип суммы", "Город", "Зона", "Формат", "Опыт",
+            "Дата публикации", "Дата обнаружения", "Рекомендуемое резюме",
+            "P1: Спорт — проекты", "P2: Спорт — объекты", "P3: Безопасность", "P4: Партнёрства",
+            "P5: Операционка", "Совпадение навыков", "Обязанности (выдержка)",
+            "Требования (выдержка)", "Причины / маркеры", "Ссылка", "Открыть вакансию", "ID",
         ]
+
+        def profile_map(item: dict[str, Any]) -> dict[str, float]:
+            raw = item.get("profile_scores") or {}
+            if isinstance(raw, str):
+                try:
+                    raw = json.loads(raw)
+                except (TypeError, ValueError):
+                    raw = {}
+            if not isinstance(raw, dict):
+                raw = {}
+            result = {}
+            for code in profile_codes:
+                try:
+                    result[code] = float(raw.get(code, raw.get(code[1:], 0)) or 0)
+                except (TypeError, ValueError):
+                    result[code] = 0.0
+            return result
+
+        def as_int(value: Any) -> Any:
+            try:
+                return int(value) if value is not None and str(value).strip() else None
+            except (TypeError, ValueError):
+                return None
+
+        def make_row(item: dict[str, Any]) -> list[Any]:
+            vid = _strip_text(item.get("vacancy_id") or "")
+            url = _clean_url(item.get("url") or "", vid)
+            scores = profile_map(item)
+            gross = item.get("salary_gross")
+            salary_type = "gross" if gross in (1, True, "1", "true") else (
+                "net" if gross in (0, False, "0", "false") else "не указано"
+            )
+            return [
+                round(_score_val(item), 2), _strip_text(item.get("priority") or "low"),
+                _normalize_status(item.get("status")), _strip_text(item.get("title") or ""),
+                _strip_text(item.get("company") or ""), _strip_text(item.get("salary") or "[з/п не указана]"),
+                as_int(item.get("salary_from")), as_int(item.get("salary_to")), salary_type,
+                _clean_area(_strip_text(item.get("city") or item.get("area") or "")),
+                _strip_text(item.get("zone") or ""), _strip_text(item.get("work_format") or ""),
+                _strip_text(item.get("experience_norm") or item.get("experience") or ""),
+                _strip_text(item.get("published_at") or ""), _strip_text(item.get("date_found") or ""),
+                _strip_text(item.get("recommended_resume") or item.get("recommended_resume_title") or ""),
+                scores["P1"], scores["P2"], scores["P3"], scores["P4"], scores["P5"],
+                _strip_text(item.get("skill_match_summary") or ""),
+                _strip_text(item.get("duties_snippet") or ""), _strip_text(item.get("reqs_snippet") or ""),
+                _strip_text(item.get("reasons") or item.get("matched_keywords") or ""),
+                url, "Открыть" if url else "", vid,
+            ]
 
         wb = Workbook()
-        ws = wb.active
-        ws.title = "Top Vacancies"
-        ws.append(headers)
-
-        active_passed = [
-            v
-            for v in vacancies
-            if _normalize_status(v.get("status")) not in HANDLED_STATUSES and _score_val(v) >= min_export
+        summary = wb.active
+        summary.title = "Сводка"
+        summary.append(["Показатель", "Значение"])
+        summary_data = [
+            ("Дата формирования", __import__("datetime").datetime.now().astimezone().strftime("%d.%m.%Y %H:%M:%S")),
+            ("Всего вакансий в базе", len(enriched)),
+            ("Новых / неразобранных", len(active)),
+            (f"В приоритете (балл ≥ {min_export:g})", len(priority)),
+            ("Обработанных (отклик / отказ / отложено)", len(handled)),
+            ("С загруженным описанием", sum(bool(str(v.get("raw_text") or "").strip()) for v in enriched)),
+            ("Без указанной зарплаты", sum(not str(v.get("salary") or "").strip() and v.get("salary_from") is None and v.get("salary_to") is None for v in enriched)),
+            ("Без даты публикации", sum(not str(v.get("published_at") or "").strip() for v in enriched)),
+            ("Без загруженного описания", sum(not str(v.get("raw_text") or "").strip() for v in enriched)),
         ]
-        active_passed.sort(key=_score_val, reverse=True)
+        for row in summary_data:
+            summary.append(list(row))
+        summary.append([])
+        summary.append(["Лучшие вакансии", "Компания", "Баллы", "Рекомендуемое резюме", "Ссылка"])
+        for item in priority[:15]:
+            vid = _strip_text(item.get("vacancy_id") or "")
+            summary.append([
+                _strip_text(item.get("title") or ""), _strip_text(item.get("company") or ""),
+                round(_score_val(item), 2),
+                _strip_text(item.get("recommended_resume") or item.get("recommended_resume_title") or ""),
+                _clean_url(item.get("url") or "", vid),
+            ])
 
-        for v in active_passed:
-            ws.append(self._build_row(v))
-        self._style_sheet(ws, headers)
+        def add_data_sheet(name: str, items: list[dict[str, Any]]) -> Any:
+            ws = wb.create_sheet(title=name)
+            ws.append(headers)
+            for item in items:
+                ws.append(make_row(item))
+            return ws
 
-        ws_handled = wb.create_sheet(title="Handled")
-        ws_handled.append(headers)
+        ws_priority = add_data_sheet("Приоритет", priority)
+        ws_all = add_data_sheet("Все вакансии", sorted(enriched, key=_score_val, reverse=True))
+        ws_profiles = add_data_sheet("По профилям", sorted(enriched, key=_score_val, reverse=True))
+        ws_handled = add_data_sheet("Обработанные", handled)
+        quality = wb.create_sheet("Контроль качества")
+        quality_headers = ["Проблема / маркер", "Вакансия", "Компания", "Баллы", "Статус", "Дата публикации", "Ссылка", "ID"]
+        quality.append(quality_headers)
+        for item in enriched:
+            issues = []
+            if not str(item.get("salary") or "").strip() and item.get("salary_from") is None and item.get("salary_to") is None:
+                issues.append("Зарплата не указана")
+            if not str(item.get("raw_text") or "").strip():
+                issues.append("Описание не загружено")
+            if not str(item.get("published_at") or "").strip():
+                issues.append("Дата публикации не определена")
+            if re.search(r"языковой риск", str(item.get("matched_keywords") or item.get("reasons") or ""), re.IGNORECASE):
+                issues.append("Языковой риск")
+            vid = _strip_text(item.get("vacancy_id") or "")
+            url = _clean_url(item.get("url") or "", vid)
+            if not url:
+                issues.append("Нет ссылки на вакансию")
+            for issue in issues:
+                quality.append([
+                    issue, _strip_text(item.get("title") or ""), _strip_text(item.get("company") or ""),
+                    round(_score_val(item), 2), _normalize_status(item.get("status")),
+                    _strip_text(item.get("published_at") or ""), url, vid,
+                ])
 
-        handled = [v for v in vacancies if _normalize_status(v.get("status")) in HANDLED_STATUSES]
-        handled.sort(key=_score_val, reverse=True)
+        header_fill = PatternFill(start_color="1F4E78", end_color="1F4E78", fill_type="solid")
+        header_font = Font(color="FFFFFF", bold=True)
+        link_font = Font(color="0563C1", underline="single")
+        priority_fills = {
+            "high": PatternFill(start_color="E2F0D9", end_color="E2F0D9", fill_type="solid"),
+            "medium": PatternFill(start_color="FFF2CC", end_color="FFF2CC", fill_type="solid"),
+            "low": PatternFill(start_color="FCE4D6", end_color="FCE4D6", fill_type="solid"),
+        }
+        for ws in wb.worksheets:
+            ws.freeze_panes = "A2"
+            ws.sheet_view.showGridLines = False
+            for cell in ws[1]:
+                cell.fill = header_fill
+                cell.font = header_font
+                cell.alignment = Alignment(vertical="center", wrap_text=True)
+            ws.row_dimensions[1].height = 32
+            if ws.max_row > 1 and ws.title != "Сводка":
+                ws.auto_filter.ref = ws.dimensions
+            for row in ws.iter_rows(min_row=2):
+                for cell in row:
+                    cell.alignment = Alignment(vertical="top", wrap_text=True)
+                if ws.title in {"Приоритет", "Все вакансии", "По профилям", "Обработанные"}:
+                    row[1].fill = priority_fills.get(str(row[1].value).lower(), PatternFill(fill_type=None))
+                    url = str(row[25].value or "").strip()
+                    if url.startswith(("https://", "http://")):
+                        row[3].hyperlink = url
+                        row[3].font = link_font
+                        row[26].hyperlink = url
+                        row[26].font = link_font
+                elif ws.title == "Контроль качества":
+                    url = str(row[6].value or "").strip()
+                    if url.startswith(("https://", "http://")):
+                        row[6].hyperlink = url
+                        row[6].font = link_font
 
-        for v in handled:
-            ws_handled.append(self._build_row(v))
-        self._style_sheet(ws_handled, headers)
-
+        widths = {
+            "A": 10, "B": 12, "C": 12, "D": 38, "E": 26, "F": 24, "G": 13, "H": 13,
+            "I": 13, "J": 20, "K": 16, "L": 14, "M": 16, "N": 14, "O": 20, "P": 32,
+            "Q": 15, "R": 15, "S": 15, "T": 15, "U": 15, "V": 36, "W": 48, "X": 48,
+            "Y": 60, "Z": 40, "AA": 16, "AB": 14,
+        }
+        for ws in (ws_priority, ws_all, ws_profiles, ws_handled):
+            for col, width in widths.items():
+                ws.column_dimensions[col].width = width
+        summary.column_dimensions["A"].width = 42
+        summary.column_dimensions["B"].width = 34
+        summary.column_dimensions["C"].width = 14
+        summary.column_dimensions["D"].width = 36
+        summary.column_dimensions["E"].width = 42
+        for col, width in {"A": 30, "B": 40, "C": 28, "F": 18, "G": 42, "H": 16}.items():
+            quality.column_dimensions[col].width = width
+        for row_idx in range(2, summary.max_row + 1):
+            cell = summary.cell(row=row_idx, column=5)
+            url = str(cell.value or "").strip()
+            if url.startswith(("https://", "http://")):
+                cell.hyperlink = url
+                cell.font = link_font
         wb.save(target)
         return target
 
