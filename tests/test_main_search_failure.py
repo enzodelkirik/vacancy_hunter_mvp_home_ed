@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import main as app
 from config import Settings
 from main import run_search
 
@@ -80,6 +81,18 @@ class SearchFailureGuardTests(unittest.TestCase):
         db.get_all_vacancies.assert_called_once_with()
         reporter_class.return_value.export_excel.assert_called_once_with([])
         reporter_class.return_value.export_markdown.assert_called_once_with([])
+
+    def test_cli_returns_nonzero_exit_code_after_complete_search_failure(self):
+        with (
+            patch("sys.argv", ["vacancy-hunter", "search"]),
+            patch.object(app, "setup_logging", return_value=self.root / "search.log"),
+            patch.object(app.Settings, "load", return_value=self.settings),
+            patch.object(app, "run_search", return_value=False),
+        ):
+            with self.assertRaises(SystemExit) as exc:
+                app.main()
+
+        self.assertEqual(exc.exception.code, 2)
 
 
 if __name__ == "__main__":
