@@ -78,12 +78,23 @@ class PersistenceAndReportTests(unittest.TestCase):
 
         self.assertTrue(excel_path.is_file())
         self.assertGreater(excel_path.stat().st_size, 0)
-        workbook = load_workbook(excel_path, read_only=True)
+        workbook = load_workbook(excel_path)
         self.addCleanup(workbook.close)
-        sheet = workbook["Top Vacancies"]
+        self.assertEqual(
+            workbook.sheetnames,
+            ["Сводка", "Приоритет", "Все вакансии", "По профилям", "Обработанные", "Контроль качества"],
+        )
+        sheet = workbook["Приоритет"]
         values = list(sheet.values)
         self.assertGreaterEqual(len(values), 2)
         self.assertIn("Руководитель спортивных проектов", values[1])
+        self.assertEqual(sheet["D2"].hyperlink.target, "https://hh.ru/vacancy/987654321")
+        self.assertEqual(sheet["AA2"].hyperlink.target, "https://hh.ru/vacancy/987654321")
+        all_sheet = workbook["Все вакансии"]
+        all_headers = [cell.value for cell in all_sheet[1]]
+        self.assertIn("Фикс. от", all_headers)
+        self.assertIn("P5: Операционка", all_headers)
+        self.assertEqual(all_sheet["G2"].value, 250000)
 
         self.assertTrue(markdown_path.is_file())
         markdown = markdown_path.read_text(encoding="utf-8")
