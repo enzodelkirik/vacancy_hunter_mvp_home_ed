@@ -138,6 +138,35 @@ class HHSearchParserTests(unittest.TestCase):
         with self.assertRaises(HHPageStructureError):
             self.searcher._parse_vacancy_page(html)
 
+    def test_failed_detail_page_is_counted_and_keeps_search_running(self):
+        settings = Settings.load("config.json")
+        settings.queries = ["one"]
+        settings.search["max_cards_per_run"] = 10
+        searcher = HHSearcher(settings)
+        searcher._sleep = lambda: None
+        searcher.search_query = lambda query: [{
+            "vacancy_id": "99887766",
+            "title": "Руководитель проектов",
+            "company": "Компания",
+            "area": "Москва",
+            "url": "https://hh.ru/vacancy/99887766",
+            "source_queries": [query],
+            "raw_text": "",
+        }]
+
+        def fail_detail(vacancy):
+            raise HHPageStructureError("HTML-разметка карточки изменилась")
+
+        searcher._load_vacancy_details = fail_detail
+        loaded, stats = searcher.search_all_with_stats()
+
+        self.assertEqual(len(loaded), 1)
+        self.assertEqual(loaded[0]["vacancy_id"], "99887766")
+        self.assertEqual(loaded[0]["raw_text"], "")
+        self.assertEqual(stats["detail_failed_count"], 1)
+        self.assertEqual(stats["detail_failures"][0]["vacancy_id"], "99887766")
+        self.assertIn("разметка", stats["detail_failures"][0]["error"])
+
     def test_query_collection_is_unique_and_nonempty(self):
         queries = self.searcher.collect_queries()
         self.assertTrue(queries)
