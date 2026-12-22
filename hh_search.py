@@ -13,6 +13,10 @@ from bs4 import BeautifulSoup
 from config import Settings
 
 
+class HHPageStructureError(RuntimeError):
+    """Raised when HH.ru returns HTML that is not a recognizable search/detail page."""
+
+
 class HHSearcher:
     BASE_URL = "https://hh.ru"
 
@@ -202,12 +206,55 @@ class HHSearcher:
             return True
         return any(pattern.search(normalized) for pattern in self._compiled_title_excludes)
 
+    @classmethod
+    def _raise_if_blocked_page(cls, soup: BeautifulSoup, page_kind: str) -> None:
+        page_text = cls._clean_text(soup.get_text(" ", strip=True)).casefold()
+        blocked_markers = (
+            "подтвердите, что вы не робот",
+            "проверка безопасности",
+            "доступ ограничен",
+            "подозрительная активность",
+            "captcha",
+            "captcha challenge",
+            "are you a robot",
+            "robot check",
+        )
+        matched = next((marker for marker in blocked_markers if marker in page_text), None)
+        if matched:
+            raise HHPageStructureError(
+                f"HH.ru вернул страницу проверки/ограничения вместо страницы {page_kind} "
+                f"(маркер: {matched})."
+            )
+
+    @classmethod
+    def _is_explicit_empty_search_page(cls, soup: BeautifulSoup) -> bool:
+        page_text = cls._clean_text(soup.get_text(" ", strip=True)).casefold()
+        empty_markers = (
+            "по вашему запросу ничего не найдено",
+            "ничего не найдено",
+            "вакансий не найдено",
+            "нет вакансий по вашему запросу",
+            "мы не нашли вакансии по вашему запросу",
+        )
+        return any(marker in page_text for marker in empty_markers)
+
     def _parse_search_page(self, html: str, source_query: str) -> tuple[list[dict[str, Any]], int, int]:
         soup = BeautifulSoup(html, "html.parser")
+        self._raise_if_blocked_page(soup, "поиска")
         cards = soup.select("a[data-qa='serp-item__title']")
+        if not cards:
+            if self._is_explicit_empty_search_page(soup):
+                return [], 0, 0
+            raise HHPageStructureError(
+                "На странице поиска HH.ru не найдены карточки вакансий "
+                "и не обнаружено явного сообщения об отсутствии результатов. "
+                "Возможно, изменилась HTML-разметка."
+            )
+
         vacancies: list[dict[str, Any]] = []
         excluded_on_page = 0
         raw_cards_count = len(cards)
+        valid_vacancy_links = 0
 
         for card in cards:
             raw_href = (card.get("href") or "").strip()
@@ -216,6 +263,7 @@ class HHSearcher:
             vacancy_id = self._extract_vacancy_id(link)
             if not vacancy_id:
                 continue
+            valid_vacancy_links += 1
 
             title = self._clean_text(card.get_text(" ", strip=True))
             if self._is_title_excluded(title):
@@ -263,6 +311,13 @@ class HHSearcher:
                     "source_queries": [source_query],
                     "raw_text": "",
                 }
+            )
+
+        if raw_cards_count and valid_vacancy_links == 0:
+            raise HHPageStructureError(
+                "HH.ru вернул элементы заголовков поиска, но ни один из них "
+                "не содержит распознаваемую ссылку /vacancy/<id>. "
+                "Возможно, изменилась HTML-разметка."
             )
 
         return vacancies, excluded_on_page, raw_cards_count
@@ -315,6 +370,22 @@ class HHSearcher:
 
     def _parse_vacancy_page(self, html: str) -> dict[str, Any]:
         soup = BeautifulSoup(html, "html.parser")
+        self._raise_if_blocked_page(soup, "карточки вакансии")
+
+        structural_markers = (
+            soup.select_one("[data-qa='vacancy-title']"),
+            soup.select_one("[data-qa='vacancy-description']"),
+            soup.select_one("[data-qa='vacancy-company-name']"),
+            soup.select_one("[data-qa='vacancy-salary']"),
+            soup.select_one("[data-qa='vacancy-experience']"),
+            soup.select_one("[data-qa='vacancy-view-location']"),
+            soup.select_one("[data-qa='vacancy-view-raw-address']"),
+        )
+        if not any(structural_markers):
+            raise HHPageStructureError(
+                "Страница HH.ru не содержит узнаваемых элементов карточки вакансии. "
+                "Возможно, изменилась HTML-разметка или вместо вакансии получена служебная страница."
+            )
 
         company_el = soup.select_one("[data-qa='vacancy-company-name']")
         company = self._clean_text(company_el.get_text(" ", strip=True)) if company_el else ""
@@ -530,6 +601,7 @@ class HHSearcher:
 
         t_load_start = time.monotonic()
         loaded_vacancies: list[dict[str, Any]] = []
+        detail_failures: list[dict[str, str]] = []
         total_to_load = len(to_load)
         for idx, vacancy in enumerate(to_load, start=1):
             t_card_start = time.monotonic()
@@ -545,9 +617,14 @@ class HHSearcher:
                     card_elapsed,
                 )
                 loaded_vacancies.append(enriched)
-            except Exception:
+            except Exception as exc:
                 card_elapsed = time.monotonic() - t_card_start
                 logging.exception("Ошибка при загрузке карточки %s (%.2f сек)", vacancy["url"], card_elapsed)
+                detail_failures.append({
+                    "vacancy_id": str(vacancy.get("vacancy_id") or ""),
+                    "url": str(vacancy.get("url") or ""),
+                    "error": str(exc),
+                })
                 loaded_vacancies.append(vacancy)
             if idx < total_to_load:
                 self._sleep()
@@ -565,6 +642,8 @@ class HHSearcher:
             "deferred_count": deferred_count,
             "max_cards_per_run": max_cards_per_run,
             "loaded_count": len(loaded_vacancies),
+            "detail_failed_count": len(detail_failures),
+            "detail_failures": detail_failures,
             "search_elapsed": search_elapsed,
             "load_elapsed": load_elapsed,
         }
