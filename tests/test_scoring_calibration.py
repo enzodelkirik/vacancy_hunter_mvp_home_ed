@@ -285,7 +285,9 @@ class ProfileRelevanceGuardrailTests(unittest.TestCase):
             },
             self.config,
         )
-        self.assertLessEqual(result["profile_scores"]["P1"], 48.0)
+        self.assertLessEqual(result["profile_scores"]["P1"], 40.0)
+        self.assertGreater(result["profile_scores"]["P5"], result["profile_scores"]["P1"])
+        self.assertEqual(result["best_profile_id"], 5)
         self.assertGreater(result["profile_scores"]["P5"], 0.0)
         self.assertLessEqual(result["profile_scores"]["P1"], 48.0)
 
