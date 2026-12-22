@@ -17,30 +17,56 @@ from report import ReportGenerator
 from scoring import VacancyScorer
 
 
-def setup_logging(log_dir: str | Path = "logs", command: str = "run") -> Path:
+def _new_run_id() -> str:
+    """Return a filesystem-safe timestamp with microseconds to avoid collisions."""
+    return datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+
+
+def setup_logging(
+    log_dir: str | Path = "logs",
+    command: str = "run",
+    run_id: str | None = None,
+) -> Path:
     target_dir = Path(log_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    log_path = target_dir / f"{command}_{stamp}.log"
+    run_id = run_id or _new_run_id()
+    log_path = target_dir / f"{command}_{run_id}.log"
 
     root_logger = logging.getLogger()
+    for handler in root_logger.handlers[:]:
+        handler.close()
+        root_logger.removeHandler(handler)
     root_logger.setLevel(logging.INFO)
-    root_logger.handlers.clear()
 
     formatter = logging.Formatter(
         fmt="%(asctime)s | %(levelname)-7s | %(message)s",
-        datefmt="%H:%M:%S",
+        datefmt="%Y-%m-%d %H:%M:%S",
     )
 
     stream_handler = logging.StreamHandler(sys.stdout)
     stream_handler.setFormatter(formatter)
 
-    file_handler = logging.FileHandler(log_path, mode="w", encoding="utf-8")
+    file_handler = logging.FileHandler(log_path, mode="x", encoding="utf-8")
     file_handler.setFormatter(formatter)
 
     root_logger.addHandler(stream_handler)
     root_logger.addHandler(file_handler)
     return log_path
+
+
+def _run_id_from_log(log_path: Path, command: str) -> str:
+    prefix = f"{command}_"
+    name = log_path.stem
+    if name.startswith(prefix):
+        return name[len(prefix):]
+    return _new_run_id()
+
+
+def _report_paths(settings: Settings, run_id: str) -> tuple[Path, Path]:
+    excel_default = Path(str(settings.paths.get("excel_path", "output/vacancies_mvp.xlsx")))
+    report_dir = excel_default.parent / "runs"
+    report_stem = f"VacancyHunter_{run_id}"
+    return report_dir / f"{report_stem}.xlsx", report_dir / f"{report_stem}.md"
 
 
 def _extract_reason_tags(reasons_text: str) -> list[str]:
@@ -106,8 +132,7 @@ def _log_summary(
             search_stats.get("max_cards_per_run", 0),
         )
     logging.info(
-        "Скоринг (%s): всего=%s | high=%s | medium=%s | low=%s | прошло порог >=%g: %s",
-        len(scored_items),
+        "Скоринг: всего=%s | high=%s | medium=%s | low=%s | прошло порог >=%g: %s",
         len(scored_items),
         prio_counts.get("high", 0),
         prio_counts.get("medium", 0),
@@ -121,8 +146,11 @@ def _log_summary(
     logging.info("=" * 72)
 
 
-def run_search(settings: Settings, log_path: Path) -> bool:
+def run_search(settings: Settings, log_path: Path, run_id: str | None = None) -> bool:
     t0 = time.monotonic()
+    run_id = run_id or _run_id_from_log(log_path, "search")
+    logging.info("RUN_ID=%s | COMMAND=search | STATUS=STARTED", run_id)
+
     db = VacancyDatabase(settings.paths.db_path)
     searcher = HHSearcher(settings)
     scorer = VacancyScorer(settings)
@@ -147,6 +175,7 @@ def run_search(settings: Settings, log_path: Path) -> bool:
                 failure.get("query", ""),
                 failure.get("error", "неизвестная ошибка"),
             )
+        logging.error("RUN_ID=%s | COMMAND=search | STATUS=FAILED", run_id)
         return False
 
     load_elapsed = float(search_stats.get("load_elapsed", 0.0))
@@ -164,12 +193,13 @@ def run_search(settings: Settings, log_path: Path) -> bool:
     logging.info("Сохранено/обновлено вакансий в БД: %s", saved_count)
 
     all_vacancies = db.get_all_vacancies()
-    excel_path = reporter.export_excel(all_vacancies)
-    report_path = reporter.export_markdown(all_vacancies)
+    excel_path, report_path = _report_paths(settings, run_id)
+    excel_path = reporter.export_excel(all_vacancies, excel_path)
+    report_path = reporter.export_markdown(all_vacancies, report_path)
     score_elapsed = time.monotonic() - t_score_start
 
-    logging.info("Excel-выгрузка обновлена: %s", excel_path)
-    logging.info("Markdown-отчёт обновлён: %s", report_path)
+    logging.info("Исторический Excel-отчёт создан: %s", excel_path)
+    logging.info("Исторический Markdown-отчёт создан: %s", report_path)
 
     _log_summary(
         command="search",
@@ -182,11 +212,16 @@ def run_search(settings: Settings, log_path: Path) -> bool:
         min_export_score=float(settings.scoring.get("min_score_to_export", 20)),
         log_path=log_path,
     )
+    status = "PARTIAL" if failed_query_count > 0 else "SUCCESS"
+    logging.info("RUN_ID=%s | COMMAND=search | STATUS=%s", run_id, status)
     return True
 
 
-def run_rescore(settings: Settings, log_path: Path) -> None:
+def run_rescore(settings: Settings, log_path: Path, run_id: str | None = None) -> None:
     t0 = time.monotonic()
+    run_id = run_id or _run_id_from_log(log_path, "rescore")
+    logging.info("RUN_ID=%s | COMMAND=rescore | STATUS=STARTED", run_id)
+
     db = VacancyDatabase(settings.paths.db_path)
     scorer = VacancyScorer(settings)
     reporter = ReportGenerator(settings)
@@ -194,6 +229,7 @@ def run_rescore(settings: Settings, log_path: Path) -> None:
     all_vacancies = db.get_all_vacancies()
     if not all_vacancies:
         logging.warning("База данных пуста. Сначала выполните команду 'search'.")
+        logging.info("RUN_ID=%s | COMMAND=rescore | STATUS=NO_DATA", run_id)
         return
 
     t_score_start = time.monotonic()
@@ -206,12 +242,13 @@ def run_rescore(settings: Settings, log_path: Path) -> None:
     logging.info("Пересчитано вакансий: %s", len(all_vacancies))
 
     updated_vacancies = db.get_all_vacancies()
-    excel_path = reporter.export_excel(updated_vacancies)
-    report_path = reporter.export_markdown(updated_vacancies)
+    excel_path, report_path = _report_paths(settings, run_id)
+    excel_path = reporter.export_excel(updated_vacancies, excel_path)
+    report_path = reporter.export_markdown(updated_vacancies, report_path)
     score_elapsed = time.monotonic() - t_score_start
 
-    logging.info("Excel-выгрузка обновлена: %s", excel_path)
-    logging.info("Markdown-отчёт обновлён: %s", report_path)
+    logging.info("Исторический Excel-отчёт создан: %s", excel_path)
+    logging.info("Исторический Markdown-отчёт создан: %s", report_path)
 
     _log_summary(
         command="rescore",
@@ -224,6 +261,7 @@ def run_rescore(settings: Settings, log_path: Path) -> None:
         min_export_score=float(settings.scoring.get("min_score_to_export", 20)),
         log_path=log_path,
     )
+    logging.info("RUN_ID=%s | COMMAND=rescore | STATUS=SUCCESS", run_id)
 
 
 def run_reset(settings: Settings, log_path: Path) -> None:
@@ -238,6 +276,7 @@ def run_reset(settings: Settings, log_path: Path) -> None:
             logging.info("Удалён файл: %s", target)
         else:
             logging.info("Файл не найден (пропущен): %s", target)
+    logging.info("Исторические отчёты в каталоге runs/ и прежние логи сохранены.")
     logging.info("Сброс завершён. Лог сохранён: %s", log_path)
 
 
@@ -248,23 +287,33 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("search", help="Поиск и загрузка новых вакансий")
     subparsers.add_parser("rescore", help="Пересчёт баллов и отчётов по существующей БД")
-    subparsers.add_parser("reset", help="Удаление БД и отчётов")
+    subparsers.add_parser("reset", help="Удаление БД и текущих отчётов")
     return parser
 
 
 def main() -> None:
     parser = build_parser()
     args = parser.parse_args()
-    log_path = setup_logging(log_dir=args.log_dir, command=args.command)
-    settings = Settings.load(args.config)
+    run_id = _new_run_id()
+    log_path = setup_logging(log_dir=args.log_dir, command=args.command, run_id=run_id)
 
-    if args.command == "search":
-        if not run_search(settings, log_path):
-            raise SystemExit(2)
-    elif args.command == "rescore":
-        run_rescore(settings, log_path)
-    elif args.command == "reset":
-        run_reset(settings, log_path)
+    logging.info("RUN_ID=%s | COMMAND=%s | STATUS=STARTED", run_id, args.command)
+    try:
+        settings = Settings.load(args.config)
+
+        if args.command == "search":
+            if not run_search(settings, log_path, run_id):
+                raise SystemExit(2)
+        elif args.command == "rescore":
+            run_rescore(settings, log_path, run_id)
+        elif args.command == "reset":
+            run_reset(settings, log_path)
+            logging.info("RUN_ID=%s | COMMAND=reset | STATUS=SUCCESS", run_id)
+    except SystemExit:
+        raise
+    except Exception:
+        logging.exception("RUN_ID=%s | COMMAND=%s | STATUS=FAILED | STAGE=main", run_id, args.command)
+        raise
 
 
 if __name__ == "__main__":
