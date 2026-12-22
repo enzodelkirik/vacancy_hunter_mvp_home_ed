@@ -477,8 +477,15 @@ class HHSearcher:
         t_search_start = time.monotonic()
         vacancies_by_id: dict[str, dict[str, Any]] = {}
 
-        for query in queries:
-            found = self.search_query(query)
+        failed_queries: list[dict[str, str]] = []
+        for query_index, query in enumerate(queries):
+            try:
+                found = self.search_query(query)
+            except Exception as exc:
+                failed_queries.append({"query": query, "error": str(exc)})
+                logging.exception("Поисковый запрос пропущен из-за ошибки: '%s'", query)
+                found = []
+
             for item in found:
                 vid = item["vacancy_id"]
                 if vid not in vacancies_by_id:
@@ -487,6 +494,9 @@ class HHSearcher:
                     existing_q = vacancies_by_id[vid].setdefault("source_queries", [])
                     if query not in existing_q:
                         existing_q.append(query)
+
+            if query_index < len(queries) - 1:
+                self._sleep()
 
         raw_unique = list(vacancies_by_id.values())
         vacancies, merged_count = self._deduplicate_vacancies(raw_unique)
@@ -506,6 +516,17 @@ class HHSearcher:
         skipped_count = len(vacancies) - len(to_load)
         if skipped_count:
             logging.info("Пропущено уже загруженных ранее вакансий: %s", skipped_count)
+
+        max_cards_per_run = int(self.settings.search.get("max_cards_per_run", 150))
+        deferred_count = 0
+        if max_cards_per_run > 0 and len(to_load) > max_cards_per_run:
+            deferred_count = len(to_load) - max_cards_per_run
+            logging.warning(
+                "Лимит карточек за прогон: %s. Отложено до следующего запуска: %s",
+                max_cards_per_run,
+                deferred_count,
+            )
+            to_load = to_load[:max_cards_per_run]
 
         t_load_start = time.monotonic()
         loaded_vacancies: list[dict[str, Any]] = []
@@ -533,11 +554,16 @@ class HHSearcher:
         load_elapsed = time.monotonic() - t_load_start
 
         stats = {
+            "query_count": len(queries),
+            "failed_query_count": len(failed_queries),
+            "failed_queries": failed_queries,
             "unique_total": len(vacancies),
             "title_excluded": self._last_title_excluded,
             "dedup_merged": self._last_dedup_merged,
             "early_stops": self._last_early_stops,
             "skipped_existing": skipped_count,
+            "deferred_count": deferred_count,
+            "max_cards_per_run": max_cards_per_run,
             "loaded_count": len(loaded_vacancies),
             "search_elapsed": search_elapsed,
             "load_elapsed": load_elapsed,
