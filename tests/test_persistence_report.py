@@ -1,0 +1,95 @@
+"""Offline integration tests for persistence and report generation."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from config import Settings
+from database import VacancyDatabase
+from openpyxl import load_workbook
+from report import ReportGenerator
+
+
+class PersistenceAndReportTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.root = Path(self.temp_dir.name)
+        self.settings = Settings.load(self.root / "missing-config.json")
+        self.db = VacancyDatabase(str(self.root / "test.db"))
+        self.vacancy = {
+            "vacancy_id": "987654321",
+            "title": "Руководитель спортивных проектов",
+            "company": "Тестовая спортивная организация",
+            "salary": "от 250 000 ₽ на руки",
+            "salary_from": 250000,
+            "salary_to": None,
+            "salary_currency": "₽",
+            "salary_gross": False,
+            "area": "Москва",
+            "experience": "От 3 до 6 лет",
+            "employment": "Полная занятость",
+            "schedule": "Полный день",
+            "published_at": "2026-12-22",
+            "url": "https://hh.ru/vacancy/987654321",
+            "source_queries": ["спортивные проекты"],
+            "raw_text": "Управление спортивными проектами и координация подрядчиков.",
+            "total_score": 84.5,
+            "priority": "high",
+            "recommended_resume": "Резюме 1",
+            "recommended_resume_title": "Руководитель спортивных проектов",
+            "profile_scores": {"P1": 84.5},
+            "matched_keywords": "спорт; проекты; координация",
+            "scoring_version": "test",
+        }
+
+    def test_upsert_persists_and_updates_without_duplicate_rows(self):
+        self.db.upsert_vacancy(self.vacancy)
+        first = self.db.get_all_vacancies()
+        self.assertEqual(len(first), 1)
+        self.assertEqual(first[0]["vacancy_id"], "987654321")
+        self.assertEqual(first[0]["salary_from"], 250000)
+
+        updated = {**self.vacancy, "total_score": 88.0, "raw_text": ""}
+        self.db.upsert_vacancy(updated)
+        rows = self.db.get_all_vacancies()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["total_score"], 88.0)
+        self.assertTrue(rows[0]["raw_text"])
+
+    def test_review_status_survives_later_search_upsert(self):
+        self.db.upsert_vacancy(self.vacancy)
+        self.db.set_status("987654321", "applied")
+        self.db.upsert_vacancy({**self.vacancy, "total_score": 90.0})
+
+        rows = self.db.get_all_vacancies()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["status"], "applied")
+        self.assertIn(
+            "тестовая спортивная организация||руководитель спортивных проектов",
+            self.db.get_reviewed_company_title_map(),
+        )
+
+    def test_excel_and_markdown_reports_are_created_with_vacancy(self):
+        self.db.upsert_vacancy(self.vacancy)
+        vacancies = self.db.get_all_vacancies()
+        reporter = ReportGenerator(self.settings)
+        excel_path = reporter.export_excel(vacancies, self.root / "result.xlsx")
+        markdown_path = reporter.export_markdown(vacancies, self.root / "result.md")
+
+        self.assertTrue(excel_path.is_file())
+        self.assertGreater(excel_path.stat().st_size, 0)
+        workbook = load_workbook(excel_path, read_only=True)
+        self.addCleanup(workbook.close)
+        sheet = workbook["Top Vacancies"]
+        values = list(sheet.values)
+        self.assertGreaterEqual(len(values), 2)
+        self.assertIn("Руководитель спортивных проектов", values[1])
+
+        self.assertTrue(markdown_path.is_file())
+        markdown = markdown_path.read_text(encoding="utf-8")
+        self.assertIn("Руководитель спортивных проектов", markdown)
+        self.assertIn("987654321", markdown)
+
+
+if __name__ == "__main__":
+    unittest.main()
