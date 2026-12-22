@@ -242,7 +242,21 @@ class HHSearcher:
     def _parse_search_page(self, html: str, source_query: str) -> tuple[list[dict[str, Any]], int, int]:
         soup = BeautifulSoup(html, "html.parser")
         self._raise_if_blocked_page(soup, "поиска")
+        # HH periodically changes data-qa attributes. Prefer the canonical selector,
+        # but fall back to vacancy links inside recognizable result-card containers.
         cards = soup.select("a[data-qa='serp-item__title']")
+        if not cards:
+            candidates = soup.select(
+                "[data-qa='vacancy-serp__vacancy'] a[href*='/vacancy/'], "
+                "article a[href*='/vacancy/']"
+            )
+            seen_hrefs: set[str] = set()
+            cards = []
+            for candidate in candidates:
+                href = (candidate.get("href") or "").strip()
+                if href and href not in seen_hrefs:
+                    seen_hrefs.add(href)
+                    cards.append(candidate)
         if not cards:
             if self._is_explicit_empty_search_page(soup):
                 return [], 0, 0
@@ -373,8 +387,8 @@ class HHSearcher:
         soup = BeautifulSoup(html, "html.parser")
         self._raise_if_blocked_page(soup, "карточки вакансии")
 
-        structural_markers = (
-            soup.select_one("[data-qa='vacancy-title']"),
+        title_el = soup.select_one("[data-qa='vacancy-title']")
+        supporting_markers = (
             soup.select_one("[data-qa='vacancy-description']"),
             soup.select_one("[data-qa='vacancy-company-name']"),
             soup.select_one("[data-qa='vacancy-salary']"),
@@ -382,9 +396,12 @@ class HHSearcher:
             soup.select_one("[data-qa='vacancy-view-location']"),
             soup.select_one("[data-qa='vacancy-view-raw-address']"),
         )
-        if not any(structural_markers):
+        # A random/service page can contain generic fragments. Require a title
+        # plus at least one independent vacancy-specific field.
+        if title_el is None or not any(supporting_markers):
             raise HHPageStructureError(
-                "Страница HH.ru не содержит узнаваемых элементов карточки вакансии. "
+                "Страница HH.ru не содержит достаточного набора элементов карточки вакансии "
+                "(не найден заголовок или подтверждающие поля). "
                 "Возможно, изменилась HTML-разметка или вместо вакансии получена служебная страница."
             )
 
