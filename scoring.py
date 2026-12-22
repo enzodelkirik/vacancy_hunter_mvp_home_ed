@@ -111,6 +111,31 @@ _JUNIOR_SALES_RE = re.compile(
     r"\b(план\s+продаж\w*|активн\w*\s+продаж\w*|холодн\w*\s+звонк\w*|лидогенерац\w*)\b",
     re.IGNORECASE,
 )
+
+# Domain anchors prevent generic management/process vocabulary from making an
+# unrelated job look like a strong match for one of the five target profiles.
+_PROFILE_DOMAIN_ANCHORS = {
+    "P1": re.compile(
+        r"\b(спортивн\w*\s+(?:проект\w*|мероприят\w*|клуб\w*|центр\w*|объект\w*|организац\w*|команд\w*)|федерац\w*|турнир\w*|соревнован\w*|чемпионат\w*)\b",
+        re.IGNORECASE,
+    ),
+    "P2": re.compile(
+        r"\b(спортивн\w*\s+(?:объект\w*|комплекс\w*|центр\w*|площадк\w*)|стадион\w*|арен\w*|ледов\w*\s+дворец\w*|фитнес\w*\s+(?:клуб\w*|центр\w*)|спонсорств\w*|партнерств\w*|партнёрств\w*)\b",
+        re.IGNORECASE,
+    ),
+    "P3": re.compile(
+        r"\b(контрагент\w*|due\s+diligence|благонадежност\w*|аффилированност\w*|кадров\w*\s+безопасност\w*|проверк\w*\s+кандидат\w*|верификац\w*\s+клиент\w*|проверк\w*\s+(?:фл|юл)|комплаенс\w*|compliance|aml|kyc|оценк\w*\s+риск\w*|служебн\w*\s+проверк\w*)\b",
+        re.IGNORECASE,
+    ),
+    "P4": re.compile(
+        r"\b(партнер\w*|партнёр\w*|спонсор\w*|ключев\w*\s+клиент\w*|корпоративн\w*\s+клиент\w*|\bb2b\b|key\s+account|переговор\w*\s+с\s+партнер\w*)\b",
+        re.IGNORECASE,
+    ),
+    "P5": re.compile(
+        r"\b(руководител\w*\s+проект\w*|управлен\w*\s+проект\w*|project\s+manager|операционн\w*\s+управлен\w*|координац\w*\s+подразделен\w*|бизнес-процесс\w*|регламент\w*|внедрен\w*\s+(?:изменен\w*|процесс\w*|систем\w*))\b",
+        re.IGNORECASE,
+    ),
+}
 _EXP_1_3_RE = re.compile(
     r"\b(от\s+1\s+до\s+3|1[\s–-]+3\s*(?:лет|года)|опыт\s+работы\s+от\s+1\s+года)\b",
     re.IGNORECASE,
@@ -628,6 +653,10 @@ def score_vacancy(
         common_penalty += 12.0
         reasons.append("нецелевой общепит/ресторанный блок (-12)")
 
+    if re.search(r"\b(управляющ\w*\s+(?:жк|жил\w*\s+комплекс\w*)|эксплуатац\w*\s+жил\w*\s+недвижимост\w*)\b", full_text):
+        common_penalty += 14.0
+        reasons.append("профиль жилой недвижимости / ЖК вне целевых направлений (-14)")
+
     for pat, pen in config.global_title_penalties:
         if _compile_pattern(str(pat)).search(title):
             soft_pen = min(12.0, round(abs(float(pen)) * 0.65, 1))
@@ -720,6 +749,11 @@ def score_vacancy(
 
         capped_pos = min(65.0, raw_pos * p_weight)
         total_p = _clamp_0_100(capped_pos + skill_bonus + common_bonus - common_penalty - raw_neg)
+        domain_anchor = _PROFILE_DOMAIN_ANCHORS.get(p_code)
+        if domain_anchor is not None and not domain_anchor.search(full_text):
+            total_p = min(total_p, 48.0)
+            matched_tags.append("нет профильного отраслевого/функционального якоря: рейтинг ограничен 48")
+
 
         profile_scores[p_code] = total_p
         profile_scores[str(pid)] = total_p
