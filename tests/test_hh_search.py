@@ -6,6 +6,9 @@ Run from the repository root:
 """
 
 import unittest
+from unittest.mock import patch
+
+import requests
 from bs4 import BeautifulSoup
 
 from config import Settings
@@ -206,6 +209,73 @@ class HHSearchParserTests(unittest.TestCase):
         self.assertEqual(stats["detail_failed_count"], 1)
         self.assertEqual(stats["detail_failures"][0]["vacancy_id"], "99887766")
         self.assertIn("разметка", stats["detail_failures"][0]["error"])
+
+    @staticmethod
+    def _http_response(status, url="https://hh.ru/search/vacancy", headers=None):
+        response = requests.Response()
+        response.status_code = status
+        response.url = url
+        response.headers.update(headers or {})
+        response._content = b"<html><body>test</body></html>"
+        return response
+
+    def test_request_retries_server_error_then_returns_success(self):
+        searcher = HHSearcher(Settings.load("config.json"))
+        failed = self._http_response(503)
+        success = self._http_response(200)
+        with patch.object(searcher.session, "get", side_effect=[failed, success]) as get_mock:
+            with patch("hh_search.time.sleep") as sleep_mock:
+                result = searcher._request("https://hh.ru/search/vacancy")
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(get_mock.call_count, 2)
+        sleep_mock.assert_called_once()
+
+    def test_request_uses_retry_after_header_for_rate_limit(self):
+        searcher = HHSearcher(Settings.load("config.json"))
+        searcher.settings.search["max_retries"] = 2
+        limited = self._http_response(429, headers={"Retry-After": "7"})
+        success = self._http_response(200)
+        with patch.object(searcher.session, "get", side_effect=[limited, success]):
+            with patch("hh_search.time.sleep") as sleep_mock:
+                searcher._request("https://hh.ru/search/vacancy")
+        sleep_mock.assert_called_once_with(7.0)
+
+    def test_request_does_not_sleep_after_final_server_error(self):
+        searcher = HHSearcher(Settings.load("config.json"))
+        searcher.settings.search["max_retries"] = 1
+        with patch.object(searcher.session, "get", return_value=self._http_response(503)):
+            with patch("hh_search.time.sleep") as sleep_mock:
+                with self.assertRaisesRegex(RuntimeError, "HTTP 503"):
+                    searcher._request("https://hh.ru/search/vacancy")
+        sleep_mock.assert_not_called()
+
+    def test_request_retries_timeout_and_reports_success(self):
+        searcher = HHSearcher(Settings.load("config.json"))
+        success = self._http_response(200)
+        with patch.object(
+            searcher.session,
+            "get",
+            side_effect=[requests.Timeout("read timed out"), success],
+        ):
+            with patch("hh_search.time.sleep") as sleep_mock:
+                result = searcher._request("https://hh.ru/search/vacancy")
+        self.assertEqual(result.status_code, 200)
+        sleep_mock.assert_called_once()
+
+    def test_request_fails_fast_on_forbidden_response(self):
+        searcher = HHSearcher(Settings.load("config.json"))
+        searcher.settings.search["max_retries"] = 3
+        with patch.object(searcher.session, "get", return_value=self._http_response(403)) as get_mock:
+            with self.assertRaisesRegex(RuntimeError, "HTTP 403"):
+                searcher._request("https://hh.ru/search/vacancy")
+        get_mock.assert_called_once()
+
+    def test_request_rejects_redirect_to_login_page(self):
+        searcher = HHSearcher(Settings.load("config.json"))
+        response = self._http_response(200, url="https://hh.ru/account/login")
+        with patch.object(searcher.session, "get", return_value=response):
+            with self.assertRaisesRegex(HHPageStructureError, "страницу входа"):
+                searcher._request("https://hh.ru/search/vacancy")
 
     def test_query_collection_is_unique_and_nonempty(self):
         queries = self.searcher.collect_queries()
