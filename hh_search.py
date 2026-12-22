@@ -211,19 +211,20 @@ class HHSearcher:
         page_text = cls._clean_text(soup.get_text(" ", strip=True)).casefold()
         blocked_markers = (
             "подтвердите, что вы не робот",
-            "проверка безопасности",
-            "доступ ограничен",
-            "подозрительная активность",
-            "captcha",
             "captcha challenge",
             "are you a robot",
             "robot check",
         )
         matched = next((marker for marker in blocked_markers if marker in page_text), None)
-        if matched:
+        captcha_element = (
+            soup.find(attrs={"id": re.compile(r"captcha", re.IGNORECASE)})
+            or soup.find(attrs={"class": re.compile(r"captcha", re.IGNORECASE)})
+        )
+        if matched or captcha_element:
+            marker = matched or "captcha element"
             raise HHPageStructureError(
                 f"HH.ru вернул страницу проверки/ограничения вместо страницы {page_kind} "
-                f"(маркер: {matched})."
+                f"(маркер: {marker})."
             )
 
     @classmethod
