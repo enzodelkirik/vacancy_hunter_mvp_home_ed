@@ -1,9 +1,9 @@
-"""Regression tests for safe handling of complete HH search outages."""
+"""Regression tests for safe handling of complete HH search outages and run archives."""
 
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 import main as app
 from config import Settings
@@ -17,6 +17,7 @@ class SearchFailureGuardTests(unittest.TestCase):
         self.root = Path(self.temp_dir.name)
         self.settings = Settings.load(self.root / "missing-config.json")
         self.settings.paths.db_path = str(self.root / "vacancies.db")
+        self.settings.paths.excel_path = str(self.root / "output" / "current.xlsx")
 
     @patch("main.ReportGenerator")
     @patch("main.VacancyScorer")
@@ -43,7 +44,7 @@ class SearchFailureGuardTests(unittest.TestCase):
             },
         )
 
-        result = run_search(self.settings, self.root / "search.log")
+        result = run_search(self.settings, self.root / "search.log", "20261222_120000_000001")
 
         self.assertFalse(result)
         db.get_existing_ids_with_details.assert_called_once_with()
@@ -75,12 +76,48 @@ class SearchFailureGuardTests(unittest.TestCase):
             },
         )
 
-        result = run_search(self.settings, self.root / "search.log")
+        run_id = "20261222_120000_000002"
+        result = run_search(self.settings, self.root / "search.log", run_id)
 
         self.assertTrue(result)
         db.get_all_vacancies.assert_called_once_with()
-        reporter_class.return_value.export_excel.assert_called_once_with([])
-        reporter_class.return_value.export_markdown.assert_called_once_with([])
+        expected_excel = self.root / "output" / "runs" / f"VacancyHunter_{run_id}.xlsx"
+        expected_markdown = self.root / "output" / "runs" / f"VacancyHunter_{run_id}.md"
+        reporter_class.return_value.export_excel.assert_called_once_with([], expected_excel)
+        reporter_class.return_value.export_markdown.assert_called_once_with([], expected_markdown)
+
+    def test_report_paths_are_unique_and_timestamped(self):
+        first = app._report_paths(self.settings, "20261222_120000_000001")
+        second = app._report_paths(self.settings, "20261222_120001_000002")
+
+        self.assertNotEqual(first[0], second[0])
+        self.assertNotEqual(first[1], second[1])
+        self.assertEqual(first[0].name, "VacancyHunter_20261222_120000_000001.xlsx")
+        self.assertEqual(first[1].name, "VacancyHunter_20261222_120000_000001.md")
+        self.assertEqual(first[0].parent, self.root / "output" / "runs")
+
+    def test_logging_creates_a_separate_file_for_each_run(self):
+        log_dir = self.root / "logs"
+        first = app.setup_logging(log_dir, "search", "20261222_120000_000001")
+        logging = __import__("logging")
+        logging.info("first run marker")
+        for handler in logging.getLogger().handlers[:]:
+            handler.flush()
+            handler.close()
+            logging.getLogger().removeHandler(handler)
+
+        second = app.setup_logging(log_dir, "search", "20261222_120001_000002")
+        logging.info("second run marker")
+        for handler in logging.getLogger().handlers[:]:
+            handler.flush()
+            handler.close()
+            logging.getLogger().removeHandler(handler)
+
+        self.assertNotEqual(first, second)
+        self.assertTrue(first.is_file())
+        self.assertTrue(second.is_file())
+        self.assertIn("first run marker", first.read_text(encoding="utf-8"))
+        self.assertIn("second run marker", second.read_text(encoding="utf-8"))
 
     def test_cli_returns_nonzero_exit_code_after_complete_search_failure(self):
         with (
