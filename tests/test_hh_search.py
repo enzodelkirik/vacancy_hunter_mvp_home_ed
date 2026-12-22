@@ -152,7 +152,9 @@ class HHSearchParserTests(unittest.TestCase):
             <p>Управление спортивными проектами.</p>
             <p>Работа с партнёрами и подрядчиками.</p>
           </div>
-          <time datetime="2026-12-20T10:00:00+0300"></time>
+          <div data-qa="vacancy-publication-date">
+            Опубликована <time datetime="2026-12-20T10:00:00+0300"></time>
+          </div>
         </body></html>
         """
         parsed = self.searcher._parse_vacancy_page(html)
