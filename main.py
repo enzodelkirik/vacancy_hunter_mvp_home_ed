@@ -121,7 +121,7 @@ def _log_summary(
     logging.info("=" * 72)
 
 
-def run_search(settings: Settings, log_path: Path) -> None:
+def run_search(settings: Settings, log_path: Path) -> bool:
     t0 = time.monotonic()
     db = VacancyDatabase(settings.paths.db_path)
     searcher = HHSearcher(settings)
@@ -147,7 +147,7 @@ def run_search(settings: Settings, log_path: Path) -> None:
                 failure.get("query", ""),
                 failure.get("error", "неизвестная ошибка"),
             )
-        return
+        return False
 
     load_elapsed = float(search_stats.get("load_elapsed", 0.0))
 
@@ -182,6 +182,7 @@ def run_search(settings: Settings, log_path: Path) -> None:
         min_export_score=float(settings.scoring.get("min_score_to_export", 20)),
         log_path=log_path,
     )
+    return True
 
 
 def run_rescore(settings: Settings, log_path: Path) -> None:
@@ -258,7 +259,8 @@ def main() -> None:
     settings = Settings.load(args.config)
 
     if args.command == "search":
-        run_search(settings, log_path)
+        if not run_search(settings, log_path):
+            raise SystemExit(2)
     elif args.command == "rescore":
         run_rescore(settings, log_path)
     elif args.command == "reset":
