@@ -131,6 +131,10 @@ def _log_summary(
             search_stats.get("deferred_count", 0),
             search_stats.get("max_cards_per_run", 0),
         )
+        logging.info(
+            "Загрузка описаний: ошибок=%s",
+            search_stats.get("detail_failed_count", 0),
+        )
     logging.info(
         "Скоринг: всего=%s | high=%s | medium=%s | low=%s | прошло порог >=%g: %s",
         len(scored_items),
@@ -212,7 +216,8 @@ def run_search(settings: Settings, log_path: Path, run_id: str | None = None) ->
         min_export_score=float(settings.scoring.get("min_score_to_export", 20)),
         log_path=log_path,
     )
-    status = "PARTIAL" if failed_query_count > 0 else "SUCCESS"
+    detail_failed_count = int(search_stats.get("detail_failed_count", 0) or 0)
+    status = "PARTIAL" if failed_query_count > 0 or detail_failed_count > 0 else "SUCCESS"
     logging.info("RUN_ID=%s | COMMAND=search | STATUS=%s", run_id, status)
     return True
 
