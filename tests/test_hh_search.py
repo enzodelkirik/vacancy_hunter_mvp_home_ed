@@ -73,6 +73,32 @@ class HHSearchParserTests(unittest.TestCase):
         self.assertEqual(item["salary_from"], 200000)
         self.assertEqual(item["source_queries"], ["руководитель спортивных проектов"])
 
+    def test_search_page_falls_back_to_vacancy_links_in_article_cards(self):
+        html = """
+        <html><body>
+          <article data-qa="vacancy-serp__vacancy">
+            <a href="/vacancy/87654321">Руководитель проектов</a>
+            <span data-qa="vacancy-serp__vacancy-employer-text">Компания Б</span>
+          </article>
+        </body></html>
+        """
+        vacancies, excluded, raw_count = self.searcher._parse_search_page(html, "руководитель проектов")
+        self.assertEqual(raw_count, 1)
+        self.assertEqual(excluded, 0)
+        self.assertEqual(len(vacancies), 1)
+        self.assertEqual(vacancies[0]["vacancy_id"], "87654321")
+        self.assertEqual(vacancies[0]["title"], "Руководитель проектов")
+        self.assertEqual(vacancies[0]["company"], "Компания Б")
+
+    def test_detail_page_with_only_generic_marker_is_rejected(self):
+        html = """
+        <html><body>
+          <div data-qa="vacancy-description">Текст без заголовка вакансии</div>
+        </body></html>
+        """
+        with self.assertRaises(HHPageStructureError):
+            self.searcher._parse_vacancy_page(html)
+
     def test_explicit_no_results_page_is_a_valid_empty_result(self):
         html = """
         <html><body>
