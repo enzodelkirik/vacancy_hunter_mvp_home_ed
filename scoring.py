@@ -751,7 +751,7 @@ def score_vacancy(
         total_p = _clamp_0_100(capped_pos + skill_bonus + common_bonus - common_penalty - raw_neg)
         domain_anchor = _PROFILE_DOMAIN_ANCHORS.get(p_code)
         if domain_anchor is not None and not domain_anchor.search(full_text):
-            total_p = min(total_p, 48.0)
+            total_p = min(total_p, 40.0)
             matched_tags.append("нет профильного отраслевого/функционального якоря: рейтинг ограничен 48")
 
 
