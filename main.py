@@ -98,6 +98,13 @@ def _log_summary(
             search_stats.get("skipped_existing", 0),
             search_stats.get("loaded_count", 0),
         )
+        logging.info(
+            "Поисковые запросы: всего=%s | с ошибками=%s | отложено карточек=%s | лимит за прогон=%s",
+            search_stats.get("query_count", 0),
+            search_stats.get("failed_query_count", 0),
+            search_stats.get("deferred_count", 0),
+            search_stats.get("max_cards_per_run", 0),
+        )
     logging.info(
         "Скоринг (%s): всего=%s | high=%s | medium=%s | low=%s | прошло порог >=%g: %s",
         len(scored_items),
