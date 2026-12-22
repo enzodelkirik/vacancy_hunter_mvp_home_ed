@@ -5,7 +5,7 @@ import random
 import re
 import time
 from typing import Any
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 import requests
 from bs4 import BeautifulSoup
@@ -79,40 +79,84 @@ class HHSearcher:
         current_url = self._normalize_hh_host(url)
         timeout = self._get_timeout()
         last_exc: Exception | None = None
+        last_status: int | None = None
 
         for attempt in range(1, retries + 1):
             try:
-                response = self.session.get(current_url, params=params, timeout=timeout, allow_redirects=True)
-                final_norm = self._normalize_hh_host(str(response.url or current_url))
-                if final_norm != str(response.url or ""):
+                response = self.session.get(
+                    current_url,
+                    params=params,
+                    timeout=timeout,
+                    allow_redirects=True,
+                )
+                final_url = str(response.url or current_url)
+                final_norm = self._normalize_hh_host(final_url)
+                if final_norm != final_url:
                     response.url = final_norm
+                last_status = response.status_code
+                last_exc = None
 
-                if response.status_code == 429:
-                    wait_seconds = 5 * attempt
-                    logging.warning("429 Too Many Requests (%s/%s). Пауза %s сек.", attempt, retries, wait_seconds)
-                    time.sleep(wait_seconds)
-                    continue
+                # A redirect to an authentication page is not a vacancy/search result.
+                final_path = (urlparse(str(response.url or current_url)).path or "").casefold()
+                if re.search(r"/(?:account/login|login|auth)(?:/|$)", final_path):
+                    raise HHPageStructureError(
+                        f"HH.ru перенаправил запрос на страницу входа: {response.url}"
+                    )
 
-                if response.status_code >= 500:
-                    wait_seconds = 1.5 * attempt
-                    logging.warning("Ошибка hh.ru %s (%s/%s). Пауза %s сек.", response.status_code, attempt, retries, wait_seconds)
-                    time.sleep(wait_seconds)
-                    continue
+                if response.status_code == 429 or response.status_code >= 500:
+                    if attempt < retries:
+                        retry_after = response.headers.get("Retry-After", "")
+                        try:
+                            wait_seconds = min(30.0, max(0.0, float(retry_after)))
+                        except (TypeError, ValueError):
+                            wait_seconds = (
+                                min(30.0, 5.0 * attempt)
+                                if response.status_code == 429
+                                else min(10.0, 1.5 * attempt)
+                            )
+                        logging.warning(
+                            "Временная ошибка HH.ru HTTP %s (%s/%s). Повтор через %.1f сек.",
+                            response.status_code,
+                            attempt,
+                            retries,
+                            wait_seconds,
+                        )
+                        time.sleep(wait_seconds)
+                        continue
+                    raise RuntimeError(
+                        f"HH.ru вернул HTTP {response.status_code} после {retries} попыток: {response.url}"
+                    )
 
                 if response.status_code >= 400:
-                    raise RuntimeError(f"Ошибка запроса {response.status_code}: {current_url}")
+                    raise RuntimeError(
+                        f"HH.ru вернул HTTP {response.status_code}: {response.url}"
+                    )
 
                 return response
+
+            except HHPageStructureError:
+                raise
             except requests.RequestException as exc:
                 last_exc = exc
-                current_url = self._normalize_hh_host(current_url)
-                logging.warning("Сетевая ошибка %s (%s/%s): %s", current_url, attempt, retries, exc)
+                logging.warning(
+                    "Сетевая ошибка HH.ru (%s/%s) для %s: %s",
+                    attempt,
+                    retries,
+                    current_url,
+                    exc,
+                )
                 if attempt < retries:
-                    time.sleep(1.5 * attempt)
+                    time.sleep(min(10.0, 1.5 * attempt))
 
-        if last_exc:
-            raise RuntimeError(f"Не удалось выполнить запрос к {current_url}: {last_exc}") from last_exc
-        raise RuntimeError(f"Превышено число попыток запроса к {current_url}")
+        if last_exc is not None:
+            raise RuntimeError(
+                f"Не удалось выполнить запрос к {current_url} после {retries} попыток: {last_exc}"
+            ) from last_exc
+        if last_status is not None:
+            raise RuntimeError(
+                f"HH.ru не вернул успешный ответ (последний HTTP-статус: {last_status}): {current_url}"
+            )
+        raise RuntimeError(f"Не удалось выполнить запрос к {current_url}")
 
     @staticmethod
     def _extract_vacancy_id(link: str) -> str | None:
