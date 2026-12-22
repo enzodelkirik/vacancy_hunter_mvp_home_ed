@@ -382,24 +382,59 @@ class HHSearcher:
         return vacancies, excluded_on_page, raw_cards_count
 
     def _extract_field_by_label(self, soup: BeautifulSoup, label_pattern: str) -> str:
-        labels = soup.find_all(string=re.compile(label_pattern, re.IGNORECASE))
-        for label in labels:
-            parent = label.find_parent(["p", "div", "li", "span"])
-            if parent:
-                text = self._clean_text(parent.get_text(" ", strip=True))
-                cleaned = re.sub(rf"^{label_pattern}\s*:?\s*", "", text, flags=re.IGNORECASE)
-                cleaned = self._clean_text(cleaned)
-                if cleaned:
-                    return cleaned
+        label_re = re.compile(rf"^{label_pattern}\s*:?[\s]*$", re.IGNORECASE)
+        inline_re = re.compile(rf"^{label_pattern}\s*:\s*(.+)$", re.IGNORECASE)
+        for label in soup.find_all(string=re.compile(label_pattern, re.IGNORECASE)):
+            label_text = self._clean_text(str(label))
+            inline_match = inline_re.match(label_text)
+            if inline_match:
+                return self._clean_text(inline_match.group(1))
+
+            # Prefer the smallest containing row; do not read a large parent
+            # that may include unrelated vacancy metadata.
+            for parent in label.parents:
+                if getattr(parent, "name", None) not in ("p", "li", "div", "span", "dd"):
+                    continue
+                parent_text = self._clean_text(parent.get_text(" ", strip=True))
+                if parent_text and len(parent_text) <= 240:
+                    remainder = self._clean_text(
+                        re.sub(rf"^{label_pattern}\s*:?\s*", "", parent_text, flags=re.IGNORECASE)
+                    )
+                    if remainder:
+                        return remainder
+                if parent.name in ("p", "li", "dd"):
+                    break
+
+            # Some layouts put the value in the next sibling instead.
+            sibling = label.next_sibling
+            while sibling is not None:
+                sibling_text = self._clean_text(
+                    sibling.get_text(" ", strip=True) if hasattr(sibling, "get_text") else str(sibling)
+                )
+                if sibling_text:
+                    return sibling_text.lstrip(": ").strip()
+                sibling = sibling.next_sibling
         return ""
 
     def _extract_published_at(self, soup: BeautifulSoup) -> str:
-        time_tag = soup.find("time")
-        if time_tag:
-            dt_val = time_tag.get("datetime") or time_tag.get_text(" ", strip=True)
-            cleaned = self._clean_text(str(dt_val or ""))
-            if cleaned:
-                return cleaned
+        # Only accept <time> elements explicitly associated with publication.
+        # Generic time tags may represent shifts, deadlines, or update timestamps.
+        for time_tag in soup.find_all("time"):
+            context = time_tag
+            context_text = ""
+            for _ in range(3):
+                if context is None:
+                    break
+                context_text = self._clean_text(context.get_text(" ", strip=True))
+                if re.search(r"опублик", context_text, re.IGNORECASE):
+                    break
+                context = context.parent
+            data_qa = " ".join(str(v) for v in (time_tag.get("data-qa"), time_tag.parent.get("data-qa") if time_tag.parent else "") if v)
+            if re.search(r"publish|publication|published", data_qa, re.IGNORECASE) or re.search(r"опублик", context_text, re.IGNORECASE):
+                value = time_tag.get("datetime") or time_tag.get_text(" ", strip=True)
+                cleaned = self._clean_text(str(value or ""))
+                if cleaned:
+                    return cleaned
 
         text = self._clean_text(soup.get_text(" ", strip=True))
         match = re.search(r"(?:Опубликована|Опубликовано)\s*:?\s*(\d{1,2}\s+\w+\s+\d{4})", text, re.IGNORECASE)
