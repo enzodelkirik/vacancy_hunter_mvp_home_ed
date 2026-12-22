@@ -133,6 +133,20 @@ class HHSearchParserTests(unittest.TestCase):
         self.assertIn("Управление спортивными проектами.", parsed["raw_text"])
         self.assertEqual(parsed["published_at"], "2026-12-20T10:00:00+0300")
 
+    def test_security_vacancy_text_is_not_mistaken_for_a_captcha_page(self):
+        html = """
+        <html><body>
+          <h1 data-qa="vacancy-title">Специалист по безопасности</h1>
+          <div data-qa="vacancy-company-name">Тестовая компания</div>
+          <div data-qa="vacancy-description">
+            Проверка безопасности контрагентов и оценка рисков.
+          </div>
+        </body></html>
+        """
+        parsed = self.searcher._parse_vacancy_page(html)
+        self.assertEqual(parsed["company"], "Тестовая компания")
+        self.assertIn("Проверка безопасности контрагентов", parsed["raw_text"])
+
     def test_unrecognized_vacancy_detail_page_is_rejected(self):
         html = "<html><body><h1>Доступ ограничен</h1><p>Попробуйте позже</p></body></html>"
         with self.assertRaises(HHPageStructureError):
