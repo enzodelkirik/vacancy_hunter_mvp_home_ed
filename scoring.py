@@ -416,11 +416,13 @@ def _estimate_net_salary_rub(vacancy: dict[str, Any], zone_label: str) -> tuple[
     gross = vacancy.get("salary_gross")
 
     val: float | None = None
-    if isinstance(s_from, (int, float)) and isinstance(s_to, (int, float)) and s_from > 0 and s_to > 0:
-        val = (float(s_from) + float(s_to)) / 2.0
-    elif isinstance(s_from, (int, float)) and s_from > 0:
+    # When a salary range is provided, score it by the guaranteed lower
+    # bound rather than the midpoint or advertised maximum.
+    if isinstance(s_from, (int, float)) and s_from > 0:
         val = float(s_from)
     elif isinstance(s_to, (int, float)) and s_to > 0:
+        # Some sources provide only a single upper-bound field.
+        # Keep it as the best available estimate when no lower bound exists.
         val = float(s_to)
 
     if val is None:
