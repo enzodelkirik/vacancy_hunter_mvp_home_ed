@@ -233,3 +233,59 @@ class ScoringCalibrationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProfileRelevanceGuardrailTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.config = Settings.load("config.json")
+
+    def test_residential_complex_manager_cannot_become_high_priority_from_generic_words(self):
+        result = score_vacancy(
+            {
+                "title": "Управляющий жилым комплексом бизнес-класса",
+                "description": (
+                    "Управление объектом недвижимости, координация подрядчиков, "
+                    "контроль процессов, регламентов и качества сервиса."
+                ),
+                "city": "Москва",
+            },
+            self.config,
+        )
+        self.assertLessEqual(result["best_score"], 48.0)
+        self.assertIn("профиль жилой недвижимости", result["reasons"])
+
+    def test_sports_project_lead_keeps_profile_one_as_a_strong_match(self):
+        result = score_vacancy(
+            {
+                "title": "Руководитель спортивных проектов",
+                "description": (
+                    "Организация спортивных турниров и соревнований, "
+                    "взаимодействие с федерациями, клубами и подрядчиками."
+                ),
+                "city": "Москва",
+                "salary_from": 250000,
+                "salary_currency": "RUB",
+                "salary_gross": False,
+            },
+            self.config,
+        )
+        self.assertGreater(result["profile_scores"]["P1"], 48.0)
+        self.assertIn("P1", result["profile_scores"])
+
+    def test_generic_project_manager_is_not_discarded_but_requires_domain_anchor(self):
+        result = score_vacancy(
+            {
+                "title": "Руководитель проектов",
+                "description": (
+                    "Управление проектами, координация подрядчиков и подразделений, "
+                    "внедрение регламентов и контроль сроков."
+                ),
+                "city": "Москва",
+            },
+            self.config,
+        )
+        self.assertLessEqual(result["profile_scores"]["P1"], 48.0)
+        self.assertGreater(result["profile_scores"]["P5"], 48.0)
+
+
