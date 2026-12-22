@@ -4,11 +4,12 @@ These tests use HTML snippets and never make network requests.
 Run from the repository root:
     python -m unittest discover -s tests -v
 """
+
 import unittest
 from bs4 import BeautifulSoup
 
 from config import Settings
-from hh_search import HHSearcher
+from hh_search import HHPageStructureError, HHSearcher
 
 
 class HHSearchParserTests(unittest.TestCase):
@@ -72,12 +73,76 @@ class HHSearchParserTests(unittest.TestCase):
         self.assertEqual(item["salary_from"], 200000)
         self.assertEqual(item["source_queries"], ["руководитель спортивных проектов"])
 
+    def test_explicit_no_results_page_is_a_valid_empty_result(self):
+        html = """
+        <html><body>
+          <main>
+            <h1>По вашему запросу ничего не найдено</h1>
+            <p>Попробуйте изменить параметры поиска.</p>
+          </main>
+        </body></html>
+        """
+        vacancies, excluded, raw_count = self.searcher._parse_search_page(html, "редкая вакансия")
+        self.assertEqual(vacancies, [])
+        self.assertEqual(excluded, 0)
+        self.assertEqual(raw_count, 0)
+
+    def test_unrecognized_search_page_is_not_silently_treated_as_zero_results(self):
+        html = "<html><body><h1>Новая версия страницы поиска</h1></body></html>"
+        with self.assertRaises(HHPageStructureError):
+            self.searcher._parse_search_page(html, "руководитель проектов")
+
+    def test_captcha_or_access_block_is_reported_as_page_structure_error(self):
+        html = """
+        <html><body>
+          <h1>Подтвердите, что вы не робот</h1>
+          <div id="captcha">captcha challenge</div>
+        </body></html>
+        """
+        with self.assertRaises(HHPageStructureError):
+            self.searcher._parse_search_page(html, "спорт")
+
+    def test_search_page_with_title_links_but_no_vacancy_ids_is_rejected(self):
+        html = """
+        <html><body>
+          <a data-qa="serp-item__title" href="/employer/123">Не вакансия</a>
+        </body></html>
+        """
+        with self.assertRaises(HHPageStructureError):
+            self.searcher._parse_search_page(html, "спорт")
+
+    def test_vacancy_detail_page_extracts_description_and_fields(self):
+        html = """
+        <html><body>
+          <h1 data-qa="vacancy-title">Руководитель спортивных проектов</h1>
+          <div data-qa="vacancy-company-name">Тестовая компания</div>
+          <div data-qa="vacancy-salary">от 200 000 ₽ на руки</div>
+          <div data-qa="vacancy-experience">Опыт 3–6 лет</div>
+          <div data-qa="vacancy-view-location">Москва</div>
+          <div data-qa="vacancy-description">
+            <p>Управление спортивными проектами.</p>
+            <p>Работа с партнёрами и подрядчиками.</p>
+          </div>
+          <time datetime="2026-12-20T10:00:00+0300"></time>
+        </body></html>
+        """
+        parsed = self.searcher._parse_vacancy_page(html)
+        self.assertEqual(parsed["company"], "Тестовая компания")
+        self.assertEqual(parsed["salary_from"], 200000)
+        self.assertEqual(parsed["city"], "Москва")
+        self.assertIn("Управление спортивными проектами.", parsed["raw_text"])
+        self.assertEqual(parsed["published_at"], "2026-12-20T10:00:00+0300")
+
+    def test_unrecognized_vacancy_detail_page_is_rejected(self):
+        html = "<html><body><h1>Доступ ограничен</h1><p>Попробуйте позже</p></body></html>"
+        with self.assertRaises(HHPageStructureError):
+            self.searcher._parse_vacancy_page(html)
+
     def test_query_collection_is_unique_and_nonempty(self):
         queries = self.searcher.collect_queries()
         self.assertTrue(queries)
         normalized = [q.casefold() for q in queries]
         self.assertEqual(len(normalized), len(set(normalized)))
-
 
     def test_search_continues_after_failed_query_and_respects_card_limit(self):
         settings = Settings.load("config.json")
