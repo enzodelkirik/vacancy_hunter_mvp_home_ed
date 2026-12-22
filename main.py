@@ -132,6 +132,23 @@ def run_search(settings: Settings, log_path: Path) -> None:
     t_search_start = time.monotonic()
     found_vacancies, search_stats = searcher.search_all_with_stats(skip_ids=existing_ids)
     search_elapsed = time.monotonic() - t_search_start
+
+    query_count = int(search_stats.get("query_count", 0) or 0)
+    failed_query_count = int(search_stats.get("failed_query_count", 0) or 0)
+    if query_count > 0 and failed_query_count >= query_count:
+        logging.error(
+            "ПОИСК НЕ УДАЛСЯ: все %s поисковых запросов завершились ошибкой. "
+            "База данных и существующие отчёты не изменены.",
+            query_count,
+        )
+        for failure in search_stats.get("failed_queries", []):
+            logging.error(
+                "Не выполнен запрос HH.ru '%s': %s",
+                failure.get("query", ""),
+                failure.get("error", "неизвестная ошибка"),
+            )
+        return
+
     load_elapsed = float(search_stats.get("load_elapsed", 0.0))
 
     t_score_start = time.monotonic()
