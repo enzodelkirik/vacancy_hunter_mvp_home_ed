@@ -220,6 +220,37 @@ def _identify_gaps(text: str, facts: list[dict[str, Any]]) -> list[dict[str, str
     for vacancy_pattern, code, message, evidence_pattern in checks:
         if _has(vacancy_pattern, text) and not _has(evidence_pattern, fact_text):
             gaps.append({"code": code, "message": message})
+
+    confirmed_tags = {
+        tag
+        for fact in facts
+        if fact.get("confidence") == "confirmed"
+        for tag in (fact.get("relevance_tags") or [])
+    }
+    if _has(r"due\s+diligence|проверк\w*\s+контрагент\w*|проверк\w*\s+(?:фл|юл)", text):
+        if not {"counterparty_checks", "due_diligence"}.intersection(confirmed_tags):
+            gaps.append({
+                "code": "counterparty_due_diligence",
+                "message": "Вакансия требует проверку контрагентов / due diligence; подтверждённого опыта полного цикла таких проверок в реестре нет.",
+            })
+    if _has(r"внутренн\w*\s+расследован\w*|служебн\w*\s+расследован\w*|служебн\w*\s+проверк\w*", text):
+        if "internal_investigations" not in confirmed_tags:
+            gaps.append({
+                "code": "internal_investigations",
+                "message": "В вакансии есть служебные проверки или расследования; такой опыт в реестре не подтверждён.",
+            })
+    if _has(r"\baml\b|\bkyc\b|санкционн\w*\s+комплаенс|\bofac\b", text):
+        if not {"aml_kyc", "sanctions_compliance"}.intersection(confirmed_tags):
+            gaps.append({
+                "code": "aml_sanctions",
+                "message": "Вакансия требует AML/KYC или санкционный комплаенс; подтверждённого профессионального опыта в реестре нет.",
+            })
+    if _has(r"руководител\w*.*служб\w*\s+безопасност\w*|директор\w*.*безопасност\w*|начальник\w*.*безопасност\w*", text):
+        if "security_service_management" not in confirmed_tags:
+            gaps.append({
+                "code": "security_service_management",
+                "message": "Вакансия предполагает руководство службой безопасности; подтверждённого опыта управления такой функцией в реестре нет.",
+            })
     return gaps
 
 
