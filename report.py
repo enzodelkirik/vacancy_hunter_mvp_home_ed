@@ -212,7 +212,12 @@ class ReportGenerator:
                     lc.hyperlink = raw_link
                     lc.font = link_font
 
-    def export_excel(\n        self,\n        vacancies: list[dict[str, Any]],\n        output_path: str | Path | None = None,\n        application_drafts: dict[str, dict[str, Any]] | None = None,\n    ) -> Path:
+    def export_excel(
+        self,
+        vacancies: list[dict[str, Any]],
+        output_path: str | Path | None = None,
+        application_drafts: dict[str, dict[str, Any]] | None = None,
+    ) -> Path:
         excel_default = _cfg_str(self.settings.paths, "excel_path", "output/vacancies_mvp.xlsx")
         target = Path(output_path or excel_default)
         target.parent.mkdir(parents=True, exist_ok=True)
