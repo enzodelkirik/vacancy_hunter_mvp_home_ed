@@ -127,6 +127,25 @@ class ScoringCalibrationTests(unittest.TestCase):
         self.assertGreater(result["profile_scores"]["P1"], 0.0)
         self.assertIn("подтверждён спортивный домен и профильная функция", result["reasons"])
 
+    def test_p3_security_vacancy_with_unverified_core_requirements_is_capped(self):
+        result = self.score(
+            "Начальник отдела режима и безопасности",
+            "Высшее юридическое образование, допуск к государственной тайне, "
+            "антитеррористическая защищённость, паспорт безопасности объекта, "
+            "служебные расследования и пропускной режим.",
+        )
+        self.assertLessEqual(result["profile_scores"]["P3"], 48.0)
+        self.assertIn("критические требования P3 без подтверждённого опыта", result["reasons"])
+
+    def test_vacancy_keywords_are_not_returned_as_candidate_skills(self):
+        result = self.score(
+            "Специалист по экономической безопасности",
+            "Проверка контрагентов, due diligence, служебные проверки, оценка рисков.",
+        )
+        self.assertEqual(result["skill_match_pct"], 0)
+        self.assertEqual(result["matched_skills"], [])
+        self.assertIn("не оцениваются по словам из вакансии", result["skill_match_summary"])
+
     def test_no_domain_match_does_not_default_to_resume_one(self):
         result = self.score(
             "Специалист",
