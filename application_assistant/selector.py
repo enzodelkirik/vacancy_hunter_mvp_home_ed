@@ -148,6 +148,8 @@ def select_candidate_profile(
     has_sport = _has(_SPORT_RE.pattern, text)
     has_event = _has(_EVENT_RE.pattern, text)
     scores = _profile_scores(text)
+    if not has_sport:
+        scores["P1"] = 0
 
     # A sports-event vacancy is a P1 role even if it also contains corporate,
     # partnership, contractor or budget language.
