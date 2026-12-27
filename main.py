@@ -16,7 +16,7 @@ from hh_search import HHSearcher
 from report import ReportGenerator
 from scoring import VacancyScorer
 from application_assistant.drafting import DraftingError, generate_cover_letter
-from application_assistant.ollama_client import OllamaClient, OllamaError
+from application_assistant.ollama_client import OllamaClient, OllamaError, OllamaTimeoutError
 from application_assistant.planning import build_application_plans, load_candidate_facts
 from application_assistant.selector import select_candidate_profile
 
@@ -299,7 +299,9 @@ def run_drafts(settings: Settings, log_path: Path, run_id: str | None = None) ->
         model=str(ollama_cfg.get("model", "qwen3:4b")),
         timeout_seconds=int(ollama_cfg.get("timeout_seconds", 240)),
         temperature=float(ollama_cfg.get("temperature", 0.2)),
-        num_predict=int(ollama_cfg.get("num_predict", 700)),
+        num_predict=int(ollama_cfg.get("num_predict", 450)),
+        think=bool(ollama_cfg.get("think", False)),
+        keep_alive=str(ollama_cfg.get("keep_alive", "10m")),
     )
 
     vacancy_by_id = {
@@ -370,6 +372,31 @@ def run_drafts(settings: Settings, log_path: Path, run_id: str | None = None) ->
                     len(draft["used_fact_ids"]),
                     len(draft["warnings"]),
                 )
+            except OllamaTimeoutError as exc:
+                drafts[vacancy_id] = {
+                    "letter": "",
+                    "used_fact_ids": [],
+                    "warnings": [str(exc)],
+                    "status": "Ошибка генерации — тайм-аут модели",
+                }
+                logging.error("Тайм-аут при подготовке черновика для вакансии %s: %s", vacancy_id, exc)
+                remaining_plans = plans[index + 1:]
+                for remaining_plan in remaining_plans:
+                    remaining_id = str(remaining_plan["vacancy_id"])
+                    drafts[remaining_id] = {
+                        "letter": "",
+                        "used_fact_ids": [],
+                        "warnings": [
+                            "Генерация остановлена после тайм-аута локальной модели. "
+                            "Повторный запуск будет выполнен отдельно, чтобы не тратить время на серию одинаковых ожиданий."
+                        ],
+                        "status": "Отложено — остановлено после тайм-аута модели",
+                    }
+                logging.warning(
+                    "Генерация остановлена: после тайм-аута не отправляем модели следующие %s вакансий.",
+                    len(remaining_plans),
+                )
+                break
             except (DraftingError, OllamaError, ValueError, TypeError) as exc:
                 drafts[vacancy_id] = {
                     "letter": "",
@@ -377,7 +404,7 @@ def run_drafts(settings: Settings, log_path: Path, run_id: str | None = None) ->
                     "warnings": [str(exc)],
                     "status": "Ошибка генерации — требуется проверка",
                 }
-                logging.exception("Не удалось подготовить черновик для вакансии %s", vacancy_id)
+                logging.error("Не удалось подготовить черновик для вакансии %s: %s", vacancy_id, exc)
 
     reporter = ReportGenerator(settings)
     excel_path, report_path = _report_paths(settings, run_id)
