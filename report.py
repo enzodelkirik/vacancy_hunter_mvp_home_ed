@@ -11,6 +11,8 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 
 from config import SCORING_VERSION, Settings
+from application_assistant.planning import build_application_plans, load_candidate_facts
+
 from scoring import (
     _detect_format,
     _detect_zone_code,
@@ -163,6 +165,30 @@ class ReportGenerator:
 
     @staticmethod
     def _style_sheet(ws: Any, headers: list[str]) -> None:
+        application_sheet = wb.create_sheet("Подготовка отклика")
+        application_headers = [
+            "Баллы", "Вакансия", "Компания", "Ссылка", "Основное резюме",
+            "Дополнительные резюме", "Почему выбрано", "Подходящие факты из реестра",
+            "Требует внимания", "Описание вакансии", "Статус проверки",
+        ]
+        application_sheet.append(application_headers)
+        try:
+            facts_registry = load_candidate_facts()
+            application_plans = build_application_plans(
+                priority, facts_registry, min_score=min_export
+            )
+            for plan in application_plans:
+                application_sheet.append([
+                    plan["score"], plan["title"], plan["company"], plan["url"],
+                    plan["primary_resume"], plan["secondary_resumes"], plan["reason"],
+                    plan["facts"], plan["gaps"], plan["description_status"],
+                    plan["review_status"],
+                ])
+        except (OSError, ValueError, TypeError) as exc:
+            application_sheet.append([
+                "Не удалось сформировать планы откликов", str(exc)
+            ])
+
         header_fill = PatternFill(start_color="1F4E78", end_color="1F4E78", fill_type="solid")
         header_font = Font(color="FFFFFF", bold=True)
         link_font = Font(color="0563C1", underline="single")
@@ -376,6 +402,13 @@ class ReportGenerator:
                     if url.startswith(("https://", "http://")):
                         row[6].hyperlink = url
                         row[6].font = link_font
+                elif ws.title == "Подготовка отклика":
+                    url = str(row[3].value or "").strip()
+                    if url.startswith(("https://", "http://")):
+                        row[1].hyperlink = url
+                        row[1].font = link_font
+                        row[3].hyperlink = url
+                        row[3].font = link_font
 
         widths = {
             "A": 10, "B": 12, "C": 12, "D": 38, "E": 26, "F": 24, "G": 13, "H": 13,
@@ -386,6 +419,11 @@ class ReportGenerator:
         for ws in (ws_priority, ws_all, ws_profiles, ws_handled):
             for col, width in widths.items():
                 ws.column_dimensions[col].width = width
+        for col, width in {
+            "A": 10, "B": 38, "C": 26, "D": 42, "E": 38, "F": 42,
+            "G": 58, "H": 72, "I": 64, "J": 34, "K": 20,
+        }.items():
+            application_sheet.column_dimensions[col].width = width
         summary.column_dimensions["A"].width = 42
         summary.column_dimensions["B"].width = 34
         summary.column_dimensions["C"].width = 14
