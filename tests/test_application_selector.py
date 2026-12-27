@@ -1,0 +1,86 @@
+from application_assistant.selector import select_candidate_profile
+
+
+def _registry():
+    return {
+        "facts": [
+            {
+                "id": "SPORT_001",
+                "category": "масштаб мероприятий",
+                "fact": "Около 100 спортивных мероприятий, преимущественно международных.",
+                "safe_wording": "Участвовал в подготовке и проведении около 100 спортивных мероприятий.",
+                "profiles": ["P1", "P2", "P5"],
+                "confidence": "confirmed",
+            },
+            {
+                "id": "SPORT_002",
+                "category": "подготовка объектов",
+                "fact": "Полный цикл подготовки спортивных объектов, координация подрядчиков.",
+                "safe_wording": "Обеспечивал полный цикл операционной подготовки спортивных объектов и координировал подрядчиков.",
+                "profiles": ["P1", "P2", "P5"],
+                "confidence": "confirmed",
+            },
+            {
+                "id": "SPORT_004",
+                "category": "ключевой проект",
+                "fact": "Подготовка всего комплекса «Лужники» к финалу Лиги чемпионов UEFA 2008.",
+                "safe_wording": "Участвовал в операционной подготовке всего комплекса «Лужники» к финалу Лиги чемпионов UEFA 2008.",
+                "profiles": ["P1", "P2"],
+                "confidence": "confirmed",
+            },
+            {
+                "id": "UDM_001",
+                "category": "корпоративные клиенты",
+                "fact": "Самостоятельно вёл направление корпоративных клиентов.",
+                "safe_wording": "Самостоятельно вёл направление работы с корпоративными клиентами.",
+                "profiles": ["P4", "P5"],
+                "confidence": "confirmed",
+            },
+        ]
+    }
+
+
+def test_sports_event_role_prefers_resume_one_over_corporate_profile():
+    result = select_candidate_profile(
+        {
+            "vacancy_id": "139293527",
+            "title": "Менеджер корпоративных мероприятий",
+            "description": (
+                "Организация корпоративных спортивных мероприятий, работа "
+                "с подрядчиками, бюджетами, волонтёрами и социальными сетями."
+            ),
+        },
+        _registry(),
+    )
+
+    assert result["primary_profile"] == "P1"
+    assert result["primary_resume_number"] == 1
+    assert "P4" in result["secondary_profiles"]
+    assert "SPORT_004" in {fact["id"] for fact in result["selected_facts"]}
+    assert "UDM_001" in {fact["id"] for fact in result["selected_facts"]}
+    assert result["human_review_required"] is True
+
+
+def test_generic_corporate_events_do_not_automatically_select_sports_profile():
+    result = select_candidate_profile(
+        {
+            "title": "Менеджер корпоративных мероприятий",
+            "description": "Организация деловых конференций и клиентских встреч.",
+        },
+        _registry(),
+    )
+
+    assert result["primary_profile"] != "P1"
+
+
+def test_missing_requirements_are_reported_as_internal_gaps():
+    result = select_candidate_profile(
+        {
+            "title": "Менеджер спортивных мероприятий",
+            "description": "Бюджет 5 млн рублей, волонтёры, SMM, более 500 участников.",
+        },
+        _registry(),
+    )
+
+    codes = {gap["code"] for gap in result["gaps"]}
+    assert {"budget_management", "volunteer_programs", "smm_content", "large_scale_requirement"} <= codes
