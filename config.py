@@ -85,7 +85,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "model": "qwen3:4b",
             "timeout_seconds": 240,
             "temperature": 0.2,
-            "num_predict": 700,
+            "num_predict": 450,
+            "think": False,
+            "keep_alive": "10m",
         },
         "drafting": {
             "max_vacancies_per_run": 15,
