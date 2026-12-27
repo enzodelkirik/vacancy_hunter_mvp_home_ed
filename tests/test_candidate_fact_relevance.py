@@ -2,6 +2,7 @@ import json
 import unittest
 from pathlib import Path
 
+from application_assistant.planning import build_application_plans
 from application_assistant.selector import select_candidate_profile
 
 
@@ -114,6 +115,27 @@ class CandidateFactRelevanceTests(unittest.TestCase):
         facts = _real_registry()["facts"]
         missing = [fact["id"] for fact in facts if not fact.get("relevance_tags")]
         self.assertEqual(missing, [])
+
+    def test_excel_plan_explains_why_each_fact_was_selected_in_russian(self):
+        plans = build_application_plans(
+            [
+                {
+                    "vacancy_id": "139293527",
+                    "title": "Менеджер корпоративных мероприятий / Event",
+                    "company": "Тест",
+                    "url": "https://hh.ru/vacancy/139293527",
+                    "total_score": 90,
+                    "raw_text": (
+                        "Организация корпоративных спортивных мероприятий, "
+                        "подрядчики, логистика и подготовка площадок."
+                    ),
+                }
+            ],
+            _real_registry(),
+        )
+        self.assertEqual(len(plans), 1)
+        self.assertIn("спорт и мероприятия", plans[0]["facts"])
+        self.assertIn("подрядчики", plans[0]["facts"])
 
 
 if __name__ == "__main__":
