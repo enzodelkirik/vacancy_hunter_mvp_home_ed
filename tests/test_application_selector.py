@@ -11,6 +11,7 @@ def _registry():
                 "safe_wording": "Участвовал в подготовке и проведении около 100 спортивных мероприятий.",
                 "profiles": ["P1", "P2", "P5"],
                 "confidence": "confirmed",
+                "relevance_tags": ["sports_events", "event_scale"],
             },
             {
                 "id": "SPORT_002",
@@ -19,6 +20,7 @@ def _registry():
                 "safe_wording": "Обеспечивал полный цикл операционной подготовки спортивных объектов и координировал подрядчиков.",
                 "profiles": ["P1", "P2", "P5"],
                 "confidence": "confirmed",
+                "relevance_tags": ["sports_events", "sports_venues", "venue_preparation", "contractors"],
             },
             {
                 "id": "SPORT_004",
@@ -27,6 +29,7 @@ def _registry():
                 "safe_wording": "Участвовал в операционной подготовке всего комплекса «Лужники» к финалу Лиги чемпионов UEFA 2008.",
                 "profiles": ["P1", "P2"],
                 "confidence": "confirmed",
+                "relevance_tags": ["sports_events", "sports_venues", "major_event"],
             },
             {
                 "id": "UDM_001",
@@ -35,6 +38,7 @@ def _registry():
                 "safe_wording": "Самостоятельно вёл направление работы с корпоративными клиентами.",
                 "profiles": ["P4", "P5"],
                 "confidence": "confirmed",
+                "relevance_tags": ["corporate_clients", "partnerships"],
             },
         ]
     }
