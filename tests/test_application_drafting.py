@@ -1,6 +1,6 @@
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from application_assistant.drafting import (
     DraftingError,
@@ -125,7 +125,7 @@ class DraftingTests(unittest.TestCase):
             think=False,
             keep_alive="10m",
         )
-        fake_response = unittest.mock.Mock()
+        fake_response = Mock()
         fake_response.json.return_value = {
             "message": {"content": '{"ok": true}'},
             "model": "qwen3:4b",
