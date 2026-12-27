@@ -1,4 +1,4 @@
-from application_assistant.selector import select_candidate_profile
+from application_assistant.selector import _PROFILE_TO_RESUME, select_candidate_profile
 
 
 def _registry():
@@ -62,21 +62,13 @@ def test_sports_event_role_prefers_resume_one_over_corporate_profile():
 
 
 def test_profile_codes_map_to_the_actual_resume_numbers():
-    registry = _registry()
-    for profile, expected_resume in {
+    assert _PROFILE_TO_RESUME == {
         "P1": 1,
         "P2": 4,
         "P3": 3,
         "P4": 5,
         "P5": 2,
-    }.items():
-        result = select_candidate_profile(
-            {"title": "Спортивные мероприятия и проекты", "description": "Спортивные турниры."},
-            registry,
-        )
-        from application_assistant.selector import _PROFILE_TO_RESUME
-        assert _PROFILE_TO_RESUME[profile] == expected_resume
-
+    }
 
 def test_generic_corporate_events_do_not_automatically_select_sports_profile():
     result = select_candidate_profile(
