@@ -1,5 +1,6 @@
 import json
 import unittest
+from unittest.mock import patch
 
 from application_assistant.drafting import (
     DraftingError,
@@ -116,6 +117,30 @@ class DraftingTests(unittest.TestCase):
         self.assertEqual(result["used_fact_ids"], ["SPORT_001", "SPORT_002"])
         self.assertTrue(result["human_review_required"])
         self.assertIn("проверка", result["status"])
+
+
+    def test_ollama_client_disables_thinking_and_keeps_model_loaded(self):
+        client = OllamaClient(
+            model="qwen3:4b",
+            think=False,
+            keep_alive="10m",
+        )
+        fake_response = unittest.mock.Mock()
+        fake_response.json.return_value = {
+            "message": {"content": '{"ok": true}'},
+            "model": "qwen3:4b",
+        }
+
+        with patch(
+            "application_assistant.ollama_client.requests.post",
+            return_value=fake_response,
+        ) as post:
+            client.chat_json([{"role": "user", "content": "test"}])
+
+        payload = post.call_args.kwargs["json"]
+        self.assertIs(payload["think"], False)
+        self.assertEqual(payload["keep_alive"], "10m")
+        self.assertEqual(payload["options"]["num_predict"], 450)
 
     def test_ollama_client_rejects_non_local_hosts(self):
         with self.assertRaises(ValueError):
