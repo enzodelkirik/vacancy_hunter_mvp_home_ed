@@ -73,7 +73,18 @@ class PersistenceAndReportTests(unittest.TestCase):
         self.db.upsert_vacancy(self.vacancy)
         vacancies = self.db.get_all_vacancies()
         reporter = ReportGenerator(self.settings)
-        excel_path = reporter.export_excel(vacancies, self.root / "result.xlsx")
+        excel_path = reporter.export_excel(
+            vacancies,
+            self.root / "result.xlsx",
+            application_drafts={
+                "987654321": {
+                    "letter": "Тестовый черновик сопроводительного письма.",
+                    "used_fact_ids": ["SPORT_001"],
+                    "warnings": ["Проверь числовые формулировки."],
+                    "status": "Требует проверки",
+                }
+            },
+        )
         markdown_path = reporter.export_markdown(vacancies, self.root / "result.md")
 
         self.assertTrue(excel_path.is_file())
@@ -101,8 +112,16 @@ class PersistenceAndReportTests(unittest.TestCase):
         self.assertIn("Основное резюме", application_headers)
         self.assertIn("Подходящие факты из реестра", application_headers)
         self.assertIn("Требует внимания", application_headers)
+        self.assertIn("Черновик сопроводительного", application_headers)
+        self.assertIn("Использованные факты", application_headers)
+        self.assertIn("Предупреждения проверки", application_headers)
+        self.assertIn("Статус черновика", application_headers)
         self.assertGreaterEqual(application_sheet.max_row, 2)
         self.assertIn("Резюме №1", str(application_sheet["E2"].value))
+        self.assertEqual(application_sheet["L2"].value, "Тестовый черновик сопроводительного письма.")
+        self.assertEqual(application_sheet["M2"].value, "SPORT_001")
+        self.assertIn("Проверь числовые формулировки.", application_sheet["N2"].value)
+        self.assertEqual(application_sheet["O2"].value, "Требует проверки")
         self.assertEqual(application_sheet["B2"].hyperlink.target, "https://hh.ru/vacancy/987654321")
         self.assertEqual(application_sheet["D2"].hyperlink.target, "https://hh.ru/vacancy/987654321")
 
