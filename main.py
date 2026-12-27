@@ -15,6 +15,10 @@ from database import VacancyDatabase
 from hh_search import HHSearcher
 from report import ReportGenerator
 from scoring import VacancyScorer
+from application_assistant.drafting import DraftingError, generate_cover_letter
+from application_assistant.ollama_client import OllamaClient, OllamaError
+from application_assistant.planning import build_application_plans, load_candidate_facts
+from application_assistant.selector import select_candidate_profile
 
 
 def _new_run_id() -> str:
@@ -269,6 +273,130 @@ def run_rescore(settings: Settings, log_path: Path, run_id: str | None = None) -
     logging.info("RUN_ID=%s | COMMAND=rescore | STATUS=SUCCESS", run_id)
 
 
+
+def run_drafts(settings: Settings, log_path: Path, run_id: str | None = None) -> bool:
+    """Generate local, fact-grounded cover-letter drafts; never submit applications."""
+    started = time.monotonic()
+    run_id = run_id or _run_id_from_log(log_path, "drafts")
+    logging.info("RUN_ID=%s | COMMAND=drafts | STATUS=STARTED", run_id)
+
+    db = VacancyDatabase(settings.paths.db_path)
+    vacancies = db.get_all_vacancies()
+    registry = load_candidate_facts()
+    min_score = float(settings.scoring.get("min_score_to_export", 62.0))
+    plans = build_application_plans(vacancies, registry, min_score=min_score, max_facts=8)
+
+    assistant_cfg = settings.application_assistant
+    ollama_cfg = assistant_cfg.get("ollama", {})
+    drafting_cfg = assistant_cfg.get("drafting", {})
+    try:
+        max_vacancies = max(1, int(drafting_cfg.get("max_vacancies_per_run", 15)))
+    except (TypeError, ValueError):
+        max_vacancies = 15
+
+    client = OllamaClient(
+        base_url=str(ollama_cfg.get("base_url", "http://127.0.0.1:11434")),
+        model=str(ollama_cfg.get("model", "qwen3:4b")),
+        timeout_seconds=int(ollama_cfg.get("timeout_seconds", 240)),
+        temperature=float(ollama_cfg.get("temperature", 0.2)),
+        num_predict=int(ollama_cfg.get("num_predict", 700)),
+    )
+
+    vacancy_by_id = {
+        str(item.get("vacancy_id") or ""): item
+        for item in vacancies
+    }
+    drafts: dict[str, dict[str, Any]] = {}
+
+    try:
+        client.check_available()
+    except (OllamaError, ValueError) as exc:
+        message = str(exc)
+        logging.error("Локальная модель недоступна: %s", message)
+        for plan in plans:
+            drafts[str(plan["vacancy_id"])] = {
+                "letter": "",
+                "used_fact_ids": [],
+                "warnings": [message],
+                "status": "Черновик не создан — Ollama недоступен",
+            }
+    else:
+        for index, plan in enumerate(plans):
+            vacancy_id = str(plan["vacancy_id"])
+            if index >= max_vacancies:
+                drafts[vacancy_id] = {
+                    "letter": "",
+                    "used_fact_ids": [],
+                    "warnings": [f"Лимит запуска — {max_vacancies} вакансий; перенесено на следующий запуск."],
+                    "status": "Отложено до следующего запуска",
+                }
+                continue
+
+            vacancy = vacancy_by_id.get(vacancy_id, {})
+            if not str(vacancy.get("raw_text") or "").strip():
+                drafts[vacancy_id] = {
+                    "letter": "",
+                    "used_fact_ids": [],
+                    "warnings": ["Описание вакансии не загружено; письмо не создавалось."],
+                    "status": "Пропущено — нет описания вакансии",
+                }
+                continue
+
+            selection = select_candidate_profile(
+                {
+                    "vacancy_id": vacancy_id,
+                    "title": vacancy.get("title"),
+                    "description": vacancy.get("raw_text"),
+                },
+                registry,
+                max_facts=8,
+            )
+            if not selection.get("selected_facts"):
+                drafts[vacancy_id] = {
+                    "letter": "",
+                    "used_fact_ids": [],
+                    "warnings": ["Нет подходящих проверенных фактов; требуется ручная оценка."],
+                    "status": "Пропущено — нет релевантных фактов",
+                }
+                continue
+
+            try:
+                draft = generate_cover_letter(client, vacancy, selection)
+                drafts[vacancy_id] = draft
+                logging.info(
+                    "Черновик %s: %s | использовано фактов=%s | предупреждений=%s",
+                    vacancy_id,
+                    draft["status"],
+                    len(draft["used_fact_ids"]),
+                    len(draft["warnings"]),
+                )
+            except (DraftingError, OllamaError, ValueError, TypeError) as exc:
+                drafts[vacancy_id] = {
+                    "letter": "",
+                    "used_fact_ids": [],
+                    "warnings": [str(exc)],
+                    "status": "Ошибка генерации — требуется проверка",
+                }
+                logging.exception("Не удалось подготовить черновик для вакансии %s", vacancy_id)
+
+    reporter = ReportGenerator(settings)
+    excel_path, report_path = _report_paths(settings, run_id)
+    excel_path = reporter.export_excel(vacancies, excel_path, application_drafts=drafts)
+    report_path = reporter.export_markdown(vacancies, report_path)
+
+    ready_count = sum(bool(item.get("letter")) for item in drafts.values())
+    warning_count = sum(bool(item.get("warnings")) for item in drafts.values())
+    logging.info("Черновиков с текстом: %s | записей с предупреждениями: %s", ready_count, warning_count)
+    logging.info("Архивный Excel с черновиками создан: %s", excel_path)
+    logging.info("Markdown-отчёт создан: %s", report_path)
+    logging.info(
+        "RUN_ID=%s | COMMAND=drafts | STATUS=%s | ELAPSED=%.1f сек",
+        run_id,
+        "SUCCESS" if ready_count or not plans else "PARTIAL",
+        time.monotonic() - started,
+    )
+    return True
+
 def run_reset(settings: Settings, log_path: Path) -> None:
     targets = [
         Path(settings.paths.db_path),
@@ -292,6 +420,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("search", help="Поиск и загрузка новых вакансий")
     subparsers.add_parser("rescore", help="Пересчёт баллов и отчётов по существующей БД")
+    subparsers.add_parser("drafts", help="Подготовка черновиков писем через локальный Ollama")
     subparsers.add_parser("reset", help="Удаление БД и текущих отчётов")
     return parser
 
@@ -311,6 +440,9 @@ def main() -> None:
                 raise SystemExit(2)
         elif args.command == "rescore":
             run_rescore(settings, log_path, run_id)
+        elif args.command == "drafts":
+            if not run_drafts(settings, log_path, run_id):
+                raise SystemExit(2)
         elif args.command == "reset":
             run_reset(settings, log_path)
             logging.info("RUN_ID=%s | COMMAND=reset | STATUS=SUCCESS", run_id)
