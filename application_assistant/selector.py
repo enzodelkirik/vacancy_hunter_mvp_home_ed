@@ -212,7 +212,16 @@ def select_candidate_profile(
         if scores[primary] == 0:
             primary = "P5"
 
-    if not has_sport:
+    p1_domain_match = (
+        has_sport
+        and (
+            has_event
+            or sports_account_director
+            or sports_branding_role
+            or _has(r"статист\\w*|statistic", title_lower)
+        )
+    ) or event_operations_role
+    if not p1_domain_match:
         scores["P1"] = 0
     if sports_partnership_role:
         scores["P2"] += 5
