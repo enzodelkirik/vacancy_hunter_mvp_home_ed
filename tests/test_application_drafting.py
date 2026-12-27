@@ -63,7 +63,7 @@ class DraftingTests(unittest.TestCase):
         letter = (
             "Я идеально подхожу на эту роль и управлял бюджетом в 5 млн рублей. "
             "У меня более 500 мероприятий и опыт работы за рубежом. "
-            "Я работал со стейкхолдерами и самостоятельно заключал договоры."
+            "Я работал со стейкхолдерами, управлял процессами, оптимизировал цепочки проектов и обеспечивал заключение договоров."
         )
         warnings = validate_letter_draft(letter, ["SPORT_001"], FACTS)
         joined = " ".join(warnings).lower()
@@ -72,6 +72,7 @@ class DraftingTests(unittest.TestCase):
         self.assertIn("рубежом", joined)
         self.assertIn("числа", joined)
         self.assertIn("договор", joined)
+        self.assertIn("процессами", joined)
 
     def test_unknown_fact_ids_are_flagged(self):
         warnings = validate_letter_draft(
