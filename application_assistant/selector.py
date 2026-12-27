@@ -231,6 +231,10 @@ def select_candidate_profile(
         has_sport
         and _has(r"руководител\w*.*(?:бренд|спонсор)|head.*(?:brand|sponsor)", title_lower)
     )
+    sports_project_role = (
+        has_sport
+        and _has(r"спорт\w*\\s+проект\w*|project\\s+manager.*sport", title_lower)
+    )
     sports_account_director = (
         has_sport
         and _has(r"account\s+director|директор\w*.*(?:клиент|аккаунт)", title_lower)
@@ -252,7 +256,7 @@ def select_candidate_profile(
         primary = "P2"
     elif sports_partnership_role:
         primary = "P2"
-    elif sports_branding_role:
+    elif sports_branding_role or sports_project_role:
         primary = "P1"
     elif has_sport and (has_event or sports_account_director or _has(r"статист\w*|statistic", title_lower)):
         primary = "P1"
@@ -277,6 +281,7 @@ def select_candidate_profile(
             has_event
             or sports_account_director
             or sports_branding_role
+            or sports_project_role
             or _has(r"статист\w*|statistic", title_lower)
         )
     ) or event_operations_role
