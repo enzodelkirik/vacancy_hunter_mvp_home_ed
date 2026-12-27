@@ -103,8 +103,7 @@
         "sports_events",
         "sports_venues",
         "venue_preparation",
-        "contractors",
-        "operations"
+        "contractors"
       ]
     },
     {
@@ -126,8 +125,7 @@
       "relevance_tags": [
         "sports_events",
         "team_management",
-        "contractors",
-        "operations"
+        "contractors"
       ]
     },
     {
@@ -232,8 +230,7 @@
       ],
       "relevance_tags": [
         "corporate_clients",
-        "partnerships",
-        "operations"
+        "partnerships"
       ]
     },
     {
@@ -315,8 +312,7 @@
       ],
       "relevance_tags": [
         "corporate_clients",
-        "client_service",
-        "operations"
+        "client_service"
       ]
     },
     {
@@ -336,8 +332,7 @@
       ],
       "relevance_tags": [
         "corporate_clients",
-        "team_management",
-        "operations"
+        "team_management"
       ]
     },
     {
@@ -356,7 +351,6 @@
         "Не называть формальным исполняющим обязанности или полноценным заместителем генерального директора."
       ],
       "relevance_tags": [
-        "operations",
         "executive_support",
         "corporate_clients"
       ]
@@ -494,8 +488,7 @@
         "Не заявлять кадровое планирование, подбор персонала или согласование потребности."
       ],
       "relevance_tags": [
-        "hr_administration",
-        "stakeholder_coordination"
+        "hr_administration"
       ]
     },
     {
@@ -578,8 +571,7 @@
       ],
       "relevance_tags": [
         "inspections",
-        "subsidiaries",
-        "coordination"
+        "subsidiaries"
       ]
     },
     {
@@ -703,7 +695,6 @@
         "Не называть формальным исполняющим обязанности генерального директора."
       ],
       "relevance_tags": [
-        "operations",
         "executive_support"
       ]
     }
