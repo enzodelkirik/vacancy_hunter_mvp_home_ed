@@ -12,13 +12,13 @@ _SPACE_RE = re.compile(r"\s+")
 _SPORT_RE = re.compile(
     r"\b(спорт\w*|sport\w*|футбол\w*|хокке\w*|теннис\w*|баскетбол\w*|"
     r"волейбол\w*|гандбол\w*|регби\w*|бокс\w*|гимнастик\w*|атлетик\w*|"
-    r"федерац\w*|турнир\w*|соревнован\w*|чемпионат\w*|спартакиад\w*|"
-    r"олимпиад\w*|матч\w*|стадион\w*|ледов\w*\s+дворец)\b",
+    r"стадион\w*|ледов\w*\s+дворец)\b",
     re.IGNORECASE,
 )
 _SPORT_NON_TARGET_RE = re.compile(
     r"\b(спортивн\w*\s+питан\w*|nutrition|покер\w*|poker|беттинг\w*|"
-    r"букмекер\w*|казино\w*|sports?\s+nutrition|маркетинг\w*\s+продукт\w*)\b",
+    r"букмекер\w*|казино\w*|sports?\s+nutrition|маркетинг\w*\s+продукт\w*|"
+    r"\bgis\b|\bit\b|цифров\w*\s+продукт\w*|разработк\w*\s+программ\w*)\b",
     re.IGNORECASE,
 )
 _SPORT_PROJECT_RE = re.compile(
