@@ -15,6 +15,48 @@ PROFILE_TITLES = {
     "P5": "Резюме №2 — операционное управление и проекты",
 }
 
+TOPIC_TITLES = {
+    "sports_events": "спорт и мероприятия",
+    "sports_venues": "спортивные объекты",
+    "major_event": "крупные международные события",
+    "venue_preparation": "подготовка инфраструктуры",
+    "contractors": "подрядчики",
+    "team_management": "управление командой",
+    "corporate_clients": "корпоративные клиенты",
+    "partnerships": "партнёрства и спонсорство",
+    "negotiations": "переговоры",
+    "proposals": "коммерческие предложения",
+    "warm_sales": "тёплые каналы привлечения",
+    "contracts": "договоры",
+    "client_service": "сопровождение клиентов",
+    "operations": "операционная деятельность",
+    "executive_support": "поддержка руководства",
+    "tenders": "тендеры",
+    "due_diligence": "проверка контрагентов и рисков",
+    "documentation": "документооборот",
+    "hr_administration": "кадровое администрирование",
+    "hr_regulations": "кадровые регламенты",
+    "process_design": "выстраивание процессов",
+    "sports_organizations": "спортивные организации",
+    "public_authorities": "государственные структуры",
+    "stakeholder_coordination": "межфункциональное взаимодействие",
+    "subsidiaries": "дочерние общества",
+    "coordination": "координация",
+    "problem_solving": "решение оперативных вопросов",
+    "security_coordination": "взаимодействие по вопросам безопасности",
+    "approvals": "согласования",
+    "inspections": "проверки и инвентаризация",
+    "reorganization": "реорганизация",
+    "project_coordination": "проектная координация",
+    "reporting": "отчётность",
+    "independent_function": "самостоятельное ведение направления",
+    "commercial_projects": "коммерческие проекты",
+    "client_scale": "масштаб корпоративных клиентов",
+    "media_operations": "медиа и пресс-центр",
+    "sponsors": "спонсорские и фан-зоны",
+    "event_scale": "масштаб мероприятий",
+}
+
 
 def load_candidate_facts(path: str | Path | None = None) -> dict[str, Any]:
     registry_path = Path(path) if path else (
@@ -60,11 +102,16 @@ def build_application_plans(
         primary = selection["primary_profile"]
         secondary = selection["secondary_profiles"]
         selected_facts = selection["selected_facts"]
-        fact_lines = [
-            f'{fact["id"]}: {fact["text"]}'
-            for fact in selected_facts
-            if fact.get("text")
-        ]
+        fact_lines = []
+        for fact in selected_facts:
+            if not fact.get("text"):
+                continue
+            matched_topics = [
+                TOPIC_TITLES.get(topic, topic)
+                for topic in fact.get("matched_topics", [])
+            ]
+            topic_note = f' [{", ".join(matched_topics)}]' if matched_topics else ""
+            fact_lines.append(f'{fact["id"]}{topic_note}: {fact["text"]}')
         gap_lines = [gap["message"] for gap in selection["gaps"]]
 
         if selection["domain"] == "sports_event":
