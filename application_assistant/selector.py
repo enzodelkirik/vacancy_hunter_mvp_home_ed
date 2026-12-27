@@ -11,8 +11,31 @@ _SPACE_RE = re.compile(r"\s+")
 # Слова «event» и «мероприятия» сами по себе спортивный профиль не включают.
 _SPORT_RE = re.compile(
     r"\b(спорт\w*|sport\w*|футбол\w*|хокке\w*|теннис\w*|баскетбол\w*|"
-    r"волейбол\w*|федерац\w*|турнир\w*|соревнован\w*|чемпионат\w*|"
-    r"спартакиад\w*|олимпиад\w*|матч\w*)\b",
+    r"волейбол\w*|гандбол\w*|регби\w*|бокс\w*|гимнастик\w*|атлетик\w*|"
+    r"федерац\w*|турнир\w*|соревнован\w*|чемпионат\w*|спартакиад\w*|"
+    r"олимпиад\w*|матч\w*|стадион\w*|ледов\w*\s+дворец)\b",
+    re.IGNORECASE,
+)
+_SPORT_NON_TARGET_RE = re.compile(
+    r"\b(спортивн\w*\s+питан\w*|nutrition|покер\w*|poker|беттинг\w*|"
+    r"букмекер\w*|казино\w*|sports?\s+nutrition|маркетинг\w*\s+продукт\w*)\b",
+    re.IGNORECASE,
+)
+_SPORT_PROJECT_RE = re.compile(
+    r"\b(спортивн\w*\s+проект\w*|проект\w*\s+в\s+сфер\w*\s+спорт\w*|"
+    r"развит\w*\s+спорт\w*|sports?\s+projects?)\b",
+    re.IGNORECASE,
+)
+_SPORT_COMPETITION_RE = re.compile(
+    r"\b(федерац\w*|турнир\w*|соревнован\w*|чемпионат\w*|первенств\w*|"
+    r"спартакиад\w*|олимпиад\w*|матч\w*|кубок\w*|лига\s+чемпионов|"
+    r"спортивн\w*\s+сбор\w*)\b",
+    re.IGNORECASE,
+)
+_SPORT_VENUE_RE = re.compile(
+    r"\b(спортивн\w*\s+(?:объект\w*|комплекс\w*|центр\w*|площадк\w*|арен\w*)|"
+    r"стадион\w*|ледов\w*\s+дворец|спорткомплекс\w*|спортплощадк\w*|"
+    r"фитнес\w*\s+(?:клуб\w*|центр\w*))\b",
     re.IGNORECASE,
 )
 _SECURITY_RE = re.compile(
@@ -20,11 +43,7 @@ _SECURITY_RE = re.compile(
     r"due\s+diligence|комплаенс|compliance|провер\w*|риск\w*",
     re.IGNORECASE,
 )
-_FACILITY_RE = re.compile(
-    r"спортивн\w*\s+(?:объект\w*|комплекс\w*|площадк\w*)|"
-    r"стадион\w*|арен\w*|инфраструктур\w*|venue|facility",
-    re.IGNORECASE,
-)
+_FACILITY_RE = _SPORT_VENUE_RE
 _P5_TITLE_RE = re.compile(
     r"операционн\w*|\bcoo\b|руководител\w*\s+проект|"
     r"project\s+manager|организационн\w*\s+развит|"
@@ -39,12 +58,12 @@ _EVENT_RE = re.compile(
 
 _PROFILE_PATTERNS: dict[str, tuple[tuple[str, int], ...]] = {
     "P1": (
-        (r"спорт\w*|sport\w*|футбол\w*|хокке\w*|теннис\w*|баскетбол\w*|волейбол\w*|федерац\w*|турнир\w*|соревнован\w*|чемпионат\w*", 5),
-        (r"мероприят\w*|event\w*|ивент\w*|событи\w*", 3),
+        (r"спорт\w*\s+проект\w*|развит\w*\s+спорт\w*|федерац\w*|турнир\w*|соревнован\w*|чемпионат\w*|матч\w*", 5),
+        (r"спортивн\w*\s+(?:мероприят\w*|событи\w*)", 1),
     ),
     "P2": (
-        (r"спортивн\w*\s+(?:объект\w*|комплекс\w*|площадк\w*)|стадион\w*|арен\w*|инфраструктур\w*", 4),
-        (r"спонсор\w*|партнер\w*|партнёр\w*", 2),
+        (r"спортивн\w*\s+(?:объект\w*|комплекс\w*|центр\w*|площадк\w*|арен\w*)|стадион\w*|ледов\w*\s+дворец", 5),
+        (r"спортивн\w*\s+(?:спонсорств\w*|партнерств\w*|партнёрств\w*)", 3),
     ),
     "P3": (
         (r"безопасност\w*|security|охран\w*|режим\w*|контрагент\w*|due\s+diligence|комплаенс|compliance|проверк\w*|риск\w*", 4),
@@ -82,8 +101,8 @@ def _profile_scores(text: str) -> dict[str, int]:
 
 
 _VACANCY_TOPIC_PATTERNS: dict[str, str] = {
-    "sports_events": r"спорт\w*|sport\w*|футбол\w*|хокке\w*|теннис\w*|турнир\w*|соревнован\w*|чемпионат\w*|матч\w*|федерац\w*|event\w*|мероприят\w*",
-    "sports_venues": r"арен\w*|стадион\w*|объект\w*|инфраструктур\w*|площадк\w*|venue|facility",
+    "sports_events": r"спорт\w*\s+проект\w*|развит\w*\s+спорт\w*|футбол\w*|хокке\w*|теннис\w*|баскетбол\w*|волейбол\w*|федерац\w*|турнир\w*|соревнован\w*|чемпионат\w*|первенств\w*|матч\w*|кубок\w*|лига\s+чемпионов",
+    "sports_venues": r"спортивн\w*\s+(?:объект\w*|комплекс\w*|центр\w*|площадк\w*|арен\w*)|стадион\w*|ледов\w*\s+дворец|спорткомплекс\w*|спортплощадк\w*",
     "major_event": r"международн\w*|чемпионат\s+мира|финал|uefa|лига\s+чемпионов|крупн\w*\s+мероприят",
     "venue_preparation": r"подготовк\w*|готовност\w*|техническ\w*|монтаж\w*|демонтаж\w*|временн\w*\s+инфраструктур|тз|райдер",
     "contractors": r"подрядчик\w*|исполнител\w*|монтаж\w*|поставщик\w*",
@@ -104,7 +123,7 @@ _VACANCY_TOPIC_PATTERNS: dict[str, str] = {
     "hr_administration": r"кадр\w*\s+(?:делопроизводств\w*|администрирован\w*|оформлен\w*|уч[её]т\w*)|табел\w*|при[её]м\w*|прием\w*|увольнен\w*|отпуск\w*|воинск\w*|личн\w*\s+дел\w*|hr\s+administration",
     "hr_regulations": r"регламент\w*|лна|локальн\w*\s+норматив\w*|политик\w*",
     "process_design": r"создан\w*\s+систем\w*|выстраив\w*|внедрен\w*|регламент\w*|процесс\w*",
-    "sports_organizations": r"хоккейный\w*\s+клуб|клуб\w*|федерац\w*|спортивн\w*\s+организац",
+    "sports_organizations": r"хоккейный\w*\s+клуб|спортивн\w*\s+клуб|федерац\w*|спортивн\w*\s+организац",
     "public_authorities": r"государственн\w*|фсб|министерств\w*|госорган\w*|военкомат\w*|гш\s+мо|государств\w*\s+структур",
     "stakeholder_coordination": r"руководител\w*\s+подразделен\w*|взаимодейств\w*|координац\w*|согласован\w*",
     "subsidiaries": r"дочерн\w*|дзо|групп\w*\s+компан\w*|холдинг\w*",
@@ -155,7 +174,10 @@ def _fact_relevance(
     score = 3 * len(matched_topics)
     score += 2 if primary_profile in profiles else 1
     if fact.get("confidence") == "careful":
-        score -= 1
+        score = min(score - 1, 2)
+    if fact.get("id") == "UDM_008" and matched_topics:
+        # Это опыт подготовки документов и участия в проверке, но не полноценный due diligence.
+        score = min(score, 2)
     return max(score, 1), matched_topics
 
 def _identify_gaps(text: str, facts: list[dict[str, Any]]) -> list[dict[str, str]]:
@@ -217,23 +239,26 @@ def select_candidate_profile(
     )
     text = f"{title} {description}".strip()
 
-    has_sport = _has(_SPORT_RE.pattern, text)
+    has_sport = _has(_SPORT_RE.pattern, text) and not _has(_SPORT_NON_TARGET_RE.pattern, text)
     has_event = _has(_EVENT_RE.pattern, text)
+    has_sport_project = _has(_SPORT_PROJECT_RE.pattern, text)
+    has_sport_competition = _has(_SPORT_COMPETITION_RE.pattern, text)
+    has_sport_venue = _has(_SPORT_VENUE_RE.pattern, text)
     scores = _profile_scores(text)
 
     title_lower = title
     sports_partnership_role = (
         has_sport
-        and _has(r"партнер\w*|партнёр\w*|спонсор\w*|sponsorship|account\s+manager|аккаунт", text)
-        and _has(r"account\s+manager|аккаунт|агент|agent|менеджер\w*\s+спортивн", title_lower)
+        and _has(r"партнер\w*|партнёр\w*|спонсор\w*|sponsorship", text)
+        and _has(r"account\s+(?:manager|director)|аккаунт|агент|agent|менеджер\w*\s+(?:спортивн\w*\s+)?партнерств", title_lower)
     )
     sports_branding_role = (
         has_sport
         and _has(r"руководител\w*.*(?:бренд|спонсор)|head.*(?:brand|sponsor)", title_lower)
     )
-    sports_project_role = (
-        has_sport
-        and _has(r"спорт\w*\s+проект\w*|project\s+manager.*sport", title_lower)
+    sports_project_role = has_sport and (
+        _has(r"спорт\w*\s+проект\w*|project\s+manager.*sport", title_lower)
+        or has_sport_project
     )
     sports_account_director = (
         has_sport
@@ -241,8 +266,9 @@ def select_candidate_profile(
     )
     event_operations_role = (
         has_sport
+        and (has_sport_project or has_sport_competition)
         and has_event
-        and _has(r"операционн\w*.*директор|event.*director|руководител\w*.*мероприят", title_lower)
+        and _has(r"операционн\w*.*директор|event.*director|руководител\w*.*мероприят|руководител\w*.*проект", title_lower)
         and _has(r"подрядчик\w*|смет\w*|договор\w*", text)
     )
 
@@ -252,13 +278,13 @@ def select_candidate_profile(
 
     if _has(r"безопасност\w*|security|охран\w*|режим\w*", title_lower):
         primary = "P3"
-    elif has_sport and _has(_FACILITY_RE.pattern, text):
+    elif has_sport and has_sport_venue:
         primary = "P2"
     elif sports_partnership_role:
         primary = "P2"
     elif sports_branding_role or sports_project_role:
         primary = "P1"
-    elif has_sport and (has_event or sports_account_director or _has(r"статист\w*|statistic", title_lower)):
+    elif has_sport and (has_sport_project or has_sport_competition or sports_account_director or _has(r"статист\w*|statistic", title_lower)):
         primary = "P1"
     elif event_operations_role:
         primary = "P1"
@@ -268,20 +294,18 @@ def select_candidate_profile(
         primary = "P5"
     elif _has(_SECURITY_RE.pattern, text):
         primary = "P3"
-    elif has_sport and has_event:
+    elif has_sport and has_sport_project:
         primary = "P1"
     else:
-        primary = max(scores, key=lambda key: (scores[key], -int(key[1:])))
-        if scores[primary] == 0:
-            primary = "P5"
+        ranked_by_score = sorted(scores, key=lambda key: (-scores[key], int(key[1:])))
+        primary = ranked_by_score[0] if ranked_by_score and scores[ranked_by_score[0]] > 0 else None
 
     p1_domain_match = (
         has_sport
         and (
-            has_event
+            has_sport_project
+            or has_sport_competition
             or sports_account_director
-            or sports_branding_role
-            or sports_project_role
             or _has(r"статист\w*|statistic", title_lower)
         )
     ) or event_operations_role
@@ -289,8 +313,8 @@ def select_candidate_profile(
         scores["P1"] = 0
     if sports_partnership_role:
         scores["P2"] += 5
-    if has_sport and not sports_partnership_role and _has(r"партнер\w*|партнёр\w*|спонсор\w*|sponsorship", text):
-        scores["P2"] += 5
+    if has_sport and has_sport_venue:
+        scores["P2"] += 3
 
     ranked = sorted(
         (profile for profile in scores if profile != primary),
@@ -299,11 +323,11 @@ def select_candidate_profile(
     secondary = [profile for profile in ranked if scores[profile] > 0][:2]
 
     facts = list(facts_registry.get("facts") or [])
-    selected_profiles = {primary, *secondary}
+    selected_profiles = ({primary} if primary else set()) | set(secondary)
     vacancy_topics = _vacancy_topics(text)
     ranked_facts = sorted(
         (
-            (*_fact_relevance(fact, vacancy_topics, selected_profiles, primary), index, fact)
+            (*_fact_relevance(fact, vacancy_topics, selected_profiles, primary or ""), index, fact)
             for index, fact in enumerate(facts)
         ),
         key=lambda item: (-item[0], item[2]),
@@ -326,7 +350,7 @@ def select_candidate_profile(
         "vacancy_id": str(vacancy.get("vacancy_id") or vacancy.get("id") or ""),
         "vacancy_title": str(vacancy.get("title") or ""),
         "primary_profile": primary,
-        "primary_resume_number": _PROFILE_TO_RESUME[primary],
+        "primary_resume_number": _PROFILE_TO_RESUME.get(primary),
         "secondary_profiles": secondary,
         "profile_scores": scores,
         "domain": "sports_event" if has_sport and has_event else "general",
