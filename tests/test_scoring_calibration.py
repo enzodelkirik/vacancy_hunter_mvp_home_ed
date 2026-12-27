@@ -149,6 +149,13 @@ class ScoringCalibrationTests(unittest.TestCase):
         )
         self.assertGreater(result["profile_scores"]["P1"], 0.0)
 
+    def test_sports_federation_press_service_is_not_a_p1_project_role(self):
+        result = self.score(
+            "Руководитель пресс-службы в Федерации настольного тенниса России",
+            "Работа со СМИ, подготовка пресс-релизов и информационное сопровождение.",
+        )
+        self.assertEqual(result["profile_scores"]["P1"], 0.0)
+
     def test_sports_entertainment_center_can_match_p2_venue_domain(self):
         result = self.score(
             "Операционный управляющий спортивно-развлекательного центра",
