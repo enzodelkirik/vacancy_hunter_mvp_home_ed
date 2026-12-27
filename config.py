@@ -79,6 +79,18 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "mgmt_coord_bonus_cap": 14.0,
         "skills_bonus_max": 6.0,
     },
+    "application_assistant": {
+        "ollama": {
+            "base_url": "http://127.0.0.1:11434",
+            "model": "qwen3:4b",
+            "timeout_seconds": 240,
+            "temperature": 0.2,
+            "num_predict": 700,
+        },
+        "drafting": {
+            "max_vacancies_per_run": 15,
+        },
+    },
     "paths": {
         "db_path": "data/vacancies_mvp.db",
         "excel_path": "output/vacancies_mvp.xlsx",
@@ -101,6 +113,7 @@ class Settings:
     paths: _AttrDict
     queries: list[str]
     profiles: _ProfilesCollection
+    application_assistant: _AttrDict
     global_title_penalties: list[tuple[str, float]] = field(default_factory=list)
     global_body_penalties: list[tuple[str, float]] = field(default_factory=list)
 
@@ -204,6 +217,7 @@ def load_settings(config_path: str | Path = "config.json") -> Settings:
         paths=_to_attr_dict(dict(raw.get("paths", {}))),
         queries=_collect_queries(search_raw, profiles, raw.get("queries", [])),
         profiles=profiles,
+        application_assistant=_to_attr_dict(dict(raw.get("application_assistant", {}))),
         global_title_penalties=[tuple(x) for x in raw.get("global_title_penalties", [])],
         global_body_penalties=[tuple(x) for x in raw.get("global_body_penalties", [])],
     )
