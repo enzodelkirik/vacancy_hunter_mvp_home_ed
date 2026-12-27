@@ -380,7 +380,7 @@
       ],
       "relevance_tags": [
         "tenders",
-        "due_diligence",
+        "counterparty_checks",
         "documentation"
       ]
     },
@@ -578,7 +578,6 @@
       ],
       "relevance_tags": [
         "inspections",
-        "due_diligence",
         "subsidiaries",
         "coordination"
       ]
