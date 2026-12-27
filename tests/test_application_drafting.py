@@ -114,7 +114,7 @@ class DraftingTests(unittest.TestCase):
         self.assertEqual(result["model"], "qwen3:4b")
         self.assertEqual(result["used_fact_ids"], ["SPORT_001", "SPORT_002"])
         self.assertTrue(result["human_review_required"])
-        self.assertIn("проверки", result["status"])
+        self.assertIn("проверка", result["status"])
 
     def test_ollama_client_rejects_non_local_hosts(self):
         with self.assertRaises(ValueError):
