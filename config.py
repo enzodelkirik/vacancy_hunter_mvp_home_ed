@@ -49,7 +49,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "min_salary_hard_floor": 150000,
         "min_salary_net": 200000,
         "min_salary_moscow_mo": 200000,
-        "min_salary_regions_rf": 300000,
+        "min_salary_regions_rf": 350000,
         "min_salary_cis": 450000,
         "request_delay_min": 0.35,
         "request_delay_max": 0.85,
