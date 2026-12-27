@@ -165,30 +165,6 @@ class ReportGenerator:
 
     @staticmethod
     def _style_sheet(ws: Any, headers: list[str]) -> None:
-        application_sheet = wb.create_sheet("Подготовка отклика")
-        application_headers = [
-            "Баллы", "Вакансия", "Компания", "Ссылка", "Основное резюме",
-            "Дополнительные резюме", "Почему выбрано", "Подходящие факты из реестра",
-            "Требует внимания", "Описание вакансии", "Статус проверки",
-        ]
-        application_sheet.append(application_headers)
-        try:
-            facts_registry = load_candidate_facts()
-            application_plans = build_application_plans(
-                priority, facts_registry, min_score=min_export
-            )
-            for plan in application_plans:
-                application_sheet.append([
-                    plan["score"], plan["title"], plan["company"], plan["url"],
-                    plan["primary_resume"], plan["secondary_resumes"], plan["reason"],
-                    plan["facts"], plan["gaps"], plan["description_status"],
-                    plan["review_status"],
-                ])
-        except (OSError, ValueError, TypeError) as exc:
-            application_sheet.append([
-                "Не удалось сформировать планы откликов", str(exc)
-            ])
-
         header_fill = PatternFill(start_color="1F4E78", end_color="1F4E78", fill_type="solid")
         header_font = Font(color="FFFFFF", bold=True)
         link_font = Font(color="0563C1", underline="single")
@@ -367,6 +343,30 @@ class ReportGenerator:
                     round(_score_val(item), 2), _normalize_status(item.get("status")),
                     _strip_text(item.get("published_at") or ""), url, vid,
                 ])
+
+        application_sheet = wb.create_sheet("Подготовка отклика")
+        application_headers = [
+            "Баллы", "Вакансия", "Компания", "Ссылка", "Основное резюме",
+            "Дополнительные резюме", "Почему выбрано", "Подходящие факты из реестра",
+            "Требует внимания", "Описание вакансии", "Статус проверки",
+        ]
+        application_sheet.append(application_headers)
+        try:
+            facts_registry = load_candidate_facts()
+            application_plans = build_application_plans(
+                priority, facts_registry, min_score=min_export
+            )
+            for plan in application_plans:
+                application_sheet.append([
+                    plan["score"], plan["title"], plan["company"], plan["url"],
+                    plan["primary_resume"], plan["secondary_resumes"], plan["reason"],
+                    plan["facts"], plan["gaps"], plan["description_status"],
+                    plan["review_status"],
+                ])
+        except (OSError, ValueError, TypeError) as exc:
+            application_sheet.append([
+                "Не удалось сформировать планы откликов", str(exc)
+            ])
 
         header_fill = PatternFill(start_color="1F4E78", end_color="1F4E78", fill_type="solid")
         header_font = Font(color="FFFFFF", bold=True)
