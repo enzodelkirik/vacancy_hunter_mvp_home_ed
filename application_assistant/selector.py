@@ -26,9 +26,9 @@ _FACILITY_RE = re.compile(
     re.IGNORECASE,
 )
 _P5_TITLE_RE = re.compile(
-    r"операционн\w*|\\bcoo\\b|руководител\w*\\s+проект|"
-    r"project\\s+manager|организационн\w*\\s+развит|"
-    r"помощник\\s+руководител|assistant",
+    r"операционн\w*|\bcoo\b|руководител\w*\s+проект|"
+    r"project\s+manager|организационн\w*\s+развит|"
+    r"помощник\s+руководител|assistant",
     re.IGNORECASE,
 )
 _EVENT_RE = re.compile(
@@ -55,7 +55,7 @@ _PROFILE_PATTERNS: dict[str, tuple[tuple[str, int], ...]] = {
     ),
     "P5": (
         (r"операцион\w*|coo|координац\w*|управлен\w*\s+проект\w*|проект\w*", 3),
-        (r"подрядчик\w*|логистик\w*|бюджет\w*|смет\w*|площадк\w*|организац\w*|gis|\\bit\\b", 2),
+        (r"подрядчик\w*|логистик\w*|бюджет\w*|смет\w*|площадк\w*|организац\w*|gis|\bit\b", 2),
     ),
 }
 
@@ -169,25 +169,25 @@ def select_candidate_profile(
     title_lower = title
     sports_partnership_role = (
         has_sport
-        and _has(r"партнер\\w*|партнёр\\w*|спонсор\\w*|sponsorship|account\\s+manager|аккаунт", text)
-        and _has(r"account\\s+manager|аккаунт|агент|agent|менеджер\\w*\\s+спортивн", title_lower)
+        and _has(r"партнер\w*|партнёр\w*|спонсор\w*|sponsorship|account\s+manager|аккаунт", text)
+        and _has(r"account\s+manager|аккаунт|агент|agent|менеджер\w*\s+спортивн", title_lower)
     )
     sports_branding_role = (
         has_sport
-        and _has(r"руководител\\w*.*(?:бренд|спонсор)|head.*(?:brand|sponsor)", title_lower)
+        and _has(r"руководител\w*.*(?:бренд|спонсор)|head.*(?:brand|sponsor)", title_lower)
     )
     sports_account_director = (
         has_sport
-        and _has(r"account\\s+director|директор\\w*.*(?:клиент|аккаунт)", title_lower)
+        and _has(r"account\s+director|директор\w*.*(?:клиент|аккаунт)", title_lower)
     )
     event_operations_role = (
         has_event
-        and _has(r"операционн\\w*.*директор|event.*director|руководител\\w*.*мероприят", title_lower)
-        and _has(r"подрядчик\\w*|смет\\w*|договор\\w*", text)
+        and _has(r"операционн\w*.*директор|event.*director|руководител\w*.*мероприят", title_lower)
+        and _has(r"подрядчик\w*|смет\w*|договор\w*", text)
     )
 
     # Сначала определяем ведущую функцию должности, а не просто самое частое слово.
-    if _has(r"безопасност\\w*|security|охран\\w*|режим\\w*", title_lower):
+    if _has(r"безопасност\w*|security|охран\w*|режим\w*", title_lower):
         primary = "P3"
     elif has_sport and _has(_FACILITY_RE.pattern, text):
         primary = "P2"
@@ -195,11 +195,11 @@ def select_candidate_profile(
         primary = "P2"
     elif sports_branding_role:
         primary = "P1"
-    elif has_sport and (has_event or sports_account_director or _has(r"статист\\w*|statistic", title_lower)):
+    elif has_sport and (has_event or sports_account_director or _has(r"статист\w*|statistic", title_lower)):
         primary = "P1"
     elif event_operations_role:
         primary = "P1"
-    elif _has(r"account\\s+(?:manager|director)|аккаунт|менеджер\\w*\\s+по\\s+продаж|партн[её]рств|агент.*спонсор", title_lower):
+    elif _has(r"account\s+(?:manager|director)|аккаунт|менеджер\w*\s+по\s+продаж|партн[её]рств|агент.*спонсор", title_lower):
         primary = "P4"
     elif _has(_P5_TITLE_RE.pattern, title_lower):
         primary = "P5"
@@ -216,7 +216,7 @@ def select_candidate_profile(
         scores["P1"] = 0
     if sports_partnership_role:
         scores["P2"] += 5
-    if has_sport and not sports_partnership_role and _has(r"партнер\\w*|партнёр\\w*|спонсор\\w*|sponsorship", text):
+    if has_sport and not sports_partnership_role and _has(r"партнер\w*|партнёр\w*|спонсор\w*|sponsorship", text):
         scores["P2"] += 5
 
     ranked = sorted(
