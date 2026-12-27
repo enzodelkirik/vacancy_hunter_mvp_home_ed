@@ -30,8 +30,46 @@ _DECREE_RE = re.compile(
 # Спорт — приоритет №1. Общие слова «ивент/event/мероприятие» сами по себе
 # не доказывают спортивный контекст и не должны давать спортивный бонус.
 _SPORT_CORE_RE = re.compile(
-    r"\b(спорт\w*|федерац\w*|турнир\w*|соревнован\w*|чемпионат\w*|"
-    r"спартакиад\w*|олимпиад\w*|первенств\w*|матч\w*|трениров\w*)\b",
+    r"\b(спорт\w*|sport\w*|футбол\w*|хокке\w*|теннис\w*|баскетбол\w*|"
+    r"волейбол\w*|гандбол\w*|регби\w*|бокс\w*|борьб\w*|гимнастик\w*|"
+    r"атлетик\w*|рыболовн\w*|фигурн\w*\s+катан\w*|плаван\w*|лыж\w*|"
+    r"биатлон\w*|шахмат\w*)\b",
+    re.IGNORECASE,
+)
+_SPORT_FUNCTION_RE = re.compile(
+    r"\b(проект\w*|мероприят\w*|турнир\w*|соревнован\w*|чемпионат\w*|"
+    r"первенств\w*|спартакиад\w*|матч\w*|федерац\w*|клуб\w*|"
+    r"трениров\w*|развит\w*\s+спорт\w*)\b",
+    re.IGNORECASE,
+)
+_SPORT_VENUE_RE = re.compile(
+    r"\b(спортивн\w*\s+(?:объект\w*|комплекс\w*|центр\w*|площадк\w*|арен\w*)|"
+    r"стадион\w*|ледов\w*\s+дворец\w*|фитнес\w*\s+(?:клуб\w*|центр\w*)|"
+    r"спорткомплекс\w*|спортплощадк\w*|арен\w*\s+(?:стадион\w*|спортивн\w*))\b",
+    re.IGNORECASE,
+)
+_SPORT_PARTNERSHIP_RE = re.compile(
+    r"\b(партнер\w*|партнёр\w*|спонсор\w*|sponsorship)\b",
+    re.IGNORECASE,
+)
+_SPORT_NON_TARGET_FUNCTION_RE = re.compile(
+    r"\b(продукт\w*|product\w*|маркетинг\w*|marketing|контент\w*|редактор\w*|"
+    r"медиа\w*|smm|покер\w*|poker|беттинг\w*|букмекер\w*|казино\w*|"
+    r"спортивн\w*\s+питан\w*|nutrition)\b",
+    re.IGNORECASE,
+)
+_P3_UNVERIFIED_CORE_RE = re.compile(
+    r"\b(проверк\w*\s+(?:фл|юл|физическ\w*\s+лиц|юридическ\w*\s+лиц)|"
+    r"due\s+diligence|контур\w*|фокус\w*|спарк\w*|служебн\w*\s+проверк\w*|"
+    r"внутренн\w*\s+расследован\w*|служебн\w*\s+расследован\w*|"
+    r"антикоррупц\w*|гостайн\w*|допуск\w*\s+к\s+государственн\w*\s+тайн\w*|"
+    r"санкционн\w*\s+комплаенс|\bofac\b|\baml\b|\bkyc\b|"
+    r"руководств\w*\s+(?:служб\w*|департамент\w*)\s+безопасност\w*)\b",
+    re.IGNORECASE,
+)
+_GPH_RE = re.compile(
+    r"\b(гпх|гражданско-правов\w*\s+договор\w*|договор\w*\s+гпх|"
+    r"самозанят\w*|договор\w*\s+оказан\w*\s+услуг)\b",
     re.IGNORECASE,
 )
 _NON_SPORT_EVENT_CONTEXT_RE = re.compile(
@@ -301,7 +339,7 @@ def analyze_profile_skills(profile: dict[str, Any], full_text: str) -> dict[str,
     match_pct = int(round((len(matched) / len(skills)) * 100))
     label = p_code or str(profile.get("name") or "")
     summary = (
-        f"Навыки {label}: {match_pct}% ({len(matched)}/{len(skills)})"
+        f"Термины вакансии {label}: {match_pct}% ({len(matched)}/{len(skills)})"
         f" | совпали: {', '.join(matched[:5]) or 'нет'}"
     )
     if missing:
@@ -468,6 +506,26 @@ def _clamp_0_100(value: float) -> float:
     return round(max(0.0, min(100.0, value)), 1)
 
 
+def _has_profile_domain_anchor(profile_code: str, text: str) -> bool:
+    if profile_code == "P1":
+        return bool(
+            _SPORT_CORE_RE.search(text)
+            and _SPORT_FUNCTION_RE.search(text)
+            and not _SPORT_NON_TARGET_FUNCTION_RE.search(text)
+        )
+    if profile_code == "P2":
+        return bool(
+            _SPORT_CORE_RE.search(text)
+            and (
+                _SPORT_VENUE_RE.search(text)
+                or _SPORT_PARTNERSHIP_RE.search(text)
+            )
+            and not _SPORT_NON_TARGET_FUNCTION_RE.search(text)
+        )
+    anchor = _PROFILE_DOMAIN_ANCHORS.get(profile_code)
+    return bool(anchor and anchor.search(text))
+
+
 def score_vacancy(
     vacancy: dict[str, Any],
     config: Settings,
@@ -576,11 +634,14 @@ def score_vacancy(
         reasons.append("Зарубежье/СНГ: удалёнка/релокация/поездки (+6)")
 
     # Спорт — приоритет №1 (без ложного срабатывания на стройке/силовиках/складе)
-    sport_hits = len(_SPORT_CORE_RE.findall(full_text))
-    if sport_hits and not _NON_SPORT_EVENT_CONTEXT_RE.search(full_text):
-        sport_bonus = min(14.0, round(sport_hits * 3.0, 1))
-        common_bonus += sport_bonus
-        reasons.append(f"спорт/мероприятия приоритет №1 (+{sport_bonus:g})")
+    sport_domain_match = bool(
+        _SPORT_CORE_RE.search(full_text)
+        and (_SPORT_FUNCTION_RE.search(full_text) or _SPORT_VENUE_RE.search(full_text))
+        and not _SPORT_NON_TARGET_FUNCTION_RE.search(full_text)
+        and not _NON_SPORT_EVENT_CONTEXT_RE.search(full_text)
+    )
+    if sport_domain_match:
+        reasons.append("подтверждён спортивный домен и профильная функция")
 
     if _GOV_QUASI_RE.search(full_text):
         common_bonus += 4.0
@@ -588,9 +649,9 @@ def score_vacancy(
 
     magnet_hits = len(_MAGNET_RE.findall(full_text))
     if magnet_hits:
-        mag_bonus = min(10.0, round(magnet_hits * 1.4, 1))
+        mag_bonus = min(3.0, round(magnet_hits * 0.5, 1))
         common_bonus += mag_bonus
-        reasons.append(f"магниты процессов/аналитики/ИИ (+{mag_bonus:g})")
+        reasons.append(f"общие маркеры процессов/аналитики (+{mag_bonus:g})")
 
     if _ANTIMAGNET_RE.search(full_text):
         common_penalty += 11.0
@@ -598,8 +659,7 @@ def score_vacancy(
 
     has_mgmt_coord = bool(_MGMT_COORD_RE.search(full_text))
     if _DUE_DILIGENCE_RISK_RE.search(full_text):
-        common_bonus += 6.0
-        reasons.append("проверки контрагентов/ФЛ/ЮЛ и риски (+6)")
+        reasons.append("в вакансии заявлены задачи проверки контрагентов/рисков; требуется сверка с подтверждённым опытом")
 
     if _PHYSICAL_SEC_RE.search(full_text) and not has_mgmt_coord:
         common_penalty += 12.0
@@ -677,17 +737,14 @@ def score_vacancy(
                 reasons.append(f"стоп-слово: {sw_clean} (-6)")
 
     mgmt_hits = len(_MGMT_COORD_RE.findall(full_text))
-    mgmt_cap = float(scoring_cfg.get("mgmt_coord_bonus_cap", 14.0))
+    mgmt_cap = float(scoring_cfg.get("mgmt_coord_bonus_cap", 5.0))
     if mgmt_hits:
         mgmt_bonus = min(mgmt_cap, round(mgmt_hits * 1.5, 1))
         common_bonus += mgmt_bonus
         reasons.append(f"управление/координация (+{mgmt_bonus:g})")
 
-    green_hits = len(_GREEN_ZONE_RE.findall(full_text))
-    if green_hits:
-        green_bonus = min(8.0, round(green_hits * 1.2, 1))
-        common_bonus += green_bonus
-        reasons.append(f"рычаги/процессы (+{green_bonus:g})")
+    # Общие слова о процессах и площадках не дают отдельного бонуса:
+    # они уже учитываются в функциональных признаках конкретного профиля.
 
     has_strong_process = bool(re.search(r"\b(регламент\w*|бизнес-процесс\w*|координац\w*|kpi|кпэ|smart)\b", full_text))
     if _JUNIOR_SALES_RE.search(full_text) and not has_strong_process:
@@ -743,16 +800,21 @@ def score_vacancy(
                 matched_tags.append(f"-{kw} (-{neg_val:g})")
 
         skill_info = analyze_profile_skills(dict(profile), full_text)
-        skill_bonus = round((skill_info["match_pct"] / 100.0) * skills_bonus_max, 1)
-        if skill_bonus > 0:
-            matched_tags.append(f"совпадение навыков +{skill_bonus:g}")
+        # Это совпадение терминов в тексте вакансии, а не подтверждение
+        # компетенций кандидата. Не прибавляем его к рейтингу соответствия.
+        skill_bonus = 0.0
 
         capped_pos = min(65.0, raw_pos * p_weight)
         total_p = _clamp_0_100(capped_pos + skill_bonus + common_bonus - common_penalty - raw_neg)
-        domain_anchor = _PROFILE_DOMAIN_ANCHORS.get(p_code)
-        if domain_anchor is not None and not domain_anchor.search(full_text):
+        if p_code in _PROFILE_DOMAIN_ANCHORS and not _has_profile_domain_anchor(p_code, full_text):
             total_p = min(total_p, 40.0)
-            matched_tags.append("нет профильного отраслевого/функционального якоря: рейтинг ограничен 48")
+            matched_tags.append("нет профильного отраслевого/функционального якоря: рейтинг ограничен 40")
+
+        if p_code == "P3" and _P3_UNVERIFIED_CORE_RE.search(full_text):
+            total_p = min(total_p, 48.0)
+            matched_tags.append(
+                "есть критические требования P3 без подтверждённого опыта кандидата: рейтинг ограничен 48"
+            )
 
 
         profile_scores[p_code] = total_p
