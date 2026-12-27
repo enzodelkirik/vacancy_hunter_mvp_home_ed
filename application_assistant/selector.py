@@ -233,7 +233,7 @@ def select_candidate_profile(
     )
     sports_project_role = (
         has_sport
-        and _has(r"спорт\w*\\s+проект\w*|project\\s+manager.*sport", title_lower)
+        and _has(r"спорт\w*\s+проект\w*|project\s+manager.*sport", title_lower)
     )
     sports_account_director = (
         has_sport
