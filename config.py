@@ -90,7 +90,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "keep_alive": "10m",
         },
         "drafting": {
-            "max_vacancies_per_run": 15,
+            "max_vacancies_per_run": 1,
         },
     },
     "paths": {
