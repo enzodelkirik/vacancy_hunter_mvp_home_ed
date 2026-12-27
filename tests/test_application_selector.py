@@ -1,3 +1,5 @@
+import unittest
+
 from application_assistant.selector import _PROFILE_TO_RESUME, select_candidate_profile
 
 
@@ -44,56 +46,58 @@ def _registry():
     }
 
 
-def test_sports_event_role_prefers_resume_one_over_corporate_profile():
-    result = select_candidate_profile(
-        {
-            "vacancy_id": "139293527",
-            "title": "Менеджер корпоративных мероприятий",
-            "description": (
-                "Организация корпоративных спортивных мероприятий, взаимодействие "
-                "с корпоративными клиентами и партнёрами, подрядчики, бюджеты, волонтёры и SMM."
-            ),
-        },
-        _registry(),
-    )
+class ApplicationSelectorTests(unittest.TestCase):
+    def test_sports_event_role_prefers_resume_one_over_corporate_profile(self):
+        result = select_candidate_profile(
+            {
+                "vacancy_id": "139293527",
+                "title": "Менеджер корпоративных мероприятий",
+                "description": (
+                    "Организация корпоративных спортивных мероприятий, взаимодействие "
+                    "с корпоративными клиентами и партнёрами, подрядчики, бюджеты, волонтёры и SMM."
+                ),
+            },
+            _registry(),
+        )
 
-    assert result["primary_profile"] == "P1"
-    assert result["primary_resume_number"] == 1
-    assert "P4" in result["secondary_profiles"]
-    assert "SPORT_004" in {fact["id"] for fact in result["selected_facts"]}
-    assert "UDM_001" in {fact["id"] for fact in result["selected_facts"]}
-    assert result["human_review_required"] is True
+        self.assertEqual(result["primary_profile"], "P1")
+        self.assertEqual(result["primary_resume_number"], 1)
+        self.assertIn("P4", result["secondary_profiles"])
+        selected = {fact["id"] for fact in result["selected_facts"]}
+        self.assertIn("SPORT_004", selected)
+        self.assertIn("UDM_001", selected)
+        self.assertTrue(result["human_review_required"])
+
+    def test_profile_codes_map_to_the_actual_resume_numbers(self):
+        self.assertEqual(
+            _PROFILE_TO_RESUME,
+            {"P1": 1, "P2": 4, "P3": 3, "P4": 5, "P5": 2},
+        )
+
+    def test_generic_corporate_events_do_not_automatically_select_sports_profile(self):
+        result = select_candidate_profile(
+            {
+                "title": "Менеджер корпоративных мероприятий",
+                "description": "Организация деловых конференций и клиентских встреч.",
+            },
+            _registry(),
+        )
+        self.assertNotEqual(result["primary_profile"], "P1")
+
+    def test_missing_requirements_are_reported_as_internal_gaps(self):
+        result = select_candidate_profile(
+            {
+                "title": "Менеджер спортивных мероприятий",
+                "description": "Бюджет 5 млн рублей, волонтёры, SMM, более 500 участников.",
+            },
+            _registry(),
+        )
+
+        codes = {gap["code"] for gap in result["gaps"]}
+        self.assertTrue(
+            {"budget_management", "volunteer_programs", "smm_content", "large_scale_requirement"} <= codes
+        )
 
 
-def test_profile_codes_map_to_the_actual_resume_numbers():
-    assert _PROFILE_TO_RESUME == {
-        "P1": 1,
-        "P2": 4,
-        "P3": 3,
-        "P4": 5,
-        "P5": 2,
-    }
-
-def test_generic_corporate_events_do_not_automatically_select_sports_profile():
-    result = select_candidate_profile(
-        {
-            "title": "Менеджер корпоративных мероприятий",
-            "description": "Организация деловых конференций и клиентских встреч.",
-        },
-        _registry(),
-    )
-
-    assert result["primary_profile"] != "P1"
-
-
-def test_missing_requirements_are_reported_as_internal_gaps():
-    result = select_candidate_profile(
-        {
-            "title": "Менеджер спортивных мероприятий",
-            "description": "Бюджет 5 млн рублей, волонтёры, SMM, более 500 участников.",
-        },
-        _registry(),
-    )
-
-    codes = {gap["code"] for gap in result["gaps"]}
-    assert {"budget_management", "volunteer_programs", "smm_content", "large_scale_requirement"} <= codes
+if __name__ == "__main__":
+    unittest.main()
