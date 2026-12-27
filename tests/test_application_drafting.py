@@ -119,6 +119,58 @@ class DraftingTests(unittest.TestCase):
         self.assertIn("проверка", result["status"])
 
 
+    def test_malformed_json_gets_one_repair_attempt(self):
+        letter = (
+            "Здравствуйте! Участвовал в подготовке и проведении около 100 спортивных "
+            "мероприятий, преимущественно международного уровня. Обеспечивал полный "
+            "цикл операционной подготовки спортивных объектов и координировал подрядчиков. "
+            "Могу применить этот опыт при подготовке ваших проектов, взаимодействии "
+            "с техническими исполнителями и обеспечении готовности площадок. "
+            "Буду рад подробнее обсудить задачи и возможный формат сотрудничества."
+        )
+
+        class RepairClient:
+            def __init__(self):
+                self.calls = []
+
+            def chat_json(self, messages):
+                self.calls.append(messages)
+                if len(self.calls) == 1:
+                    return {"content": "Вот письмо: формат JSON нарушен", "model": "qwen3:4b"}
+                return {
+                    "content": json.dumps(
+                        {
+                            "letter": letter,
+                            "used_fact_ids": ["SPORT_001", "SPORT_002"],
+                            "warnings": [],
+                        },
+                        ensure_ascii=False,
+                    ),
+                    "model": "qwen3:4b",
+                }
+
+        client = RepairClient()
+        result = generate_cover_letter(
+            client,
+            {"title": "Руководитель спортивных проектов"},
+            {"primary_resume_number": 1, "selected_facts": FACTS},
+        )
+        self.assertEqual(len(client.calls), 2)
+        self.assertIn("Исправь только формат", client.calls[1][-1]["content"])
+        self.assertEqual(result["used_fact_ids"], ["SPORT_001", "SPORT_002"])
+
+    def test_two_malformed_json_responses_return_diagnostic_error(self):
+        class BrokenClient:
+            def chat_json(self, messages):
+                return {"content": "не JSON", "model": "qwen3:4b"}
+
+        with self.assertRaisesRegex(DraftingError, "дважды вернула некорректный JSON"):
+            generate_cover_letter(
+                BrokenClient(),
+                {"title": "Руководитель спортивных проектов"},
+                {"primary_resume_number": 1, "selected_facts": FACTS},
+            )
+
     def test_ollama_client_disables_thinking_and_keeps_model_loaded(self):
         client = OllamaClient(
             model="qwen3:4b",

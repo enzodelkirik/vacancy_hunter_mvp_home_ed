@@ -101,7 +101,58 @@ class ScoringCalibrationTests(unittest.TestCase):
             "Организация спортивных турниров и соревнований, взаимодействие "
             "с федерациями и клубами, координация подрядчиков.",
         )
-        self.assertIn("спорт/мероприятия приоритет №1", result["reasons"])
+        self.assertIn("подтверждён спортивный домен и профильная функция", result["reasons"])
+
+    def test_generic_sports_mention_in_employer_or_event_text_is_not_a_sports_anchor(self):
+        result = self.score(
+            "Event Project Manager — A&A Sports",
+            "Спортивное маркетинговое агентство, event-проекты, партнёры и клиенты.",
+        )
+        self.assertNotIn("подтверждён спортивный домен и профильная функция", result["reasons"])
+        self.assertEqual(result["profile_scores"]["P1"], 0.0)
+
+    def test_sports_nutrition_is_not_sports_project_experience(self):
+        result = self.score(
+            "Операционный директор",
+            "FMCG, спортивное питание, P&L, логистика и операционное управление.",
+        )
+        self.assertNotIn("подтверждён спортивный домен и профильная функция", result["reasons"])
+        self.assertEqual(result["profile_scores"]["P1"], 0.0)
+
+    def test_sports_competition_and_federation_are_valid_sports_anchors(self):
+        result = self.score(
+            "Руководитель спортивных проектов",
+            "Подготовка турниров и соревнований, работа с федерациями и клубами.",
+        )
+        self.assertGreater(result["profile_scores"]["P1"], 0.0)
+        self.assertIn("подтверждён спортивный домен и профильная функция", result["reasons"])
+
+    def test_p3_security_vacancy_with_unverified_core_requirements_is_capped(self):
+        result = self.score(
+            "Начальник отдела режима и безопасности",
+            "Высшее юридическое образование, допуск к государственной тайне, "
+            "антитеррористическая защищённость, паспорт безопасности объекта, "
+            "служебные расследования и пропускной режим.",
+        )
+        self.assertLessEqual(result["profile_scores"]["P3"], 48.0)
+        self.assertIn("критические требования P3 без подтверждённого опыта", result["reasons"])
+
+    def test_vacancy_keywords_are_not_returned_as_candidate_skills(self):
+        result = self.score(
+            "Специалист по экономической безопасности",
+            "Проверка контрагентов, due diligence, служебные проверки, оценка рисков.",
+        )
+        self.assertEqual(result["skill_match_pct"], 0)
+        self.assertEqual(result["matched_skills"], [])
+        self.assertIn("не оцениваются по словам из вакансии", result["skill_match_summary"])
+
+    def test_no_domain_match_does_not_default_to_resume_one(self):
+        result = self.score(
+            "Специалист",
+            "Выполнение поручений и работа с информацией.",
+        )
+        self.assertIsNone(result["best_profile_id"])
+        self.assertEqual(result["best_profile_name"], "Нет подходящего профиля")
 
     def test_strict_english_is_marked_as_language_risk_not_sanctions_compliance(self):
         result = self.score(

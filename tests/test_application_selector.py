@@ -47,7 +47,7 @@ def _registry():
 
 
 class ApplicationSelectorTests(unittest.TestCase):
-    def test_sports_event_role_prefers_resume_one_over_corporate_profile(self):
+    def test_corporate_sports_events_do_not_automatically_select_sports_resume(self):
         result = select_candidate_profile(
             {
                 "vacancy_id": "139293527",
@@ -60,11 +60,10 @@ class ApplicationSelectorTests(unittest.TestCase):
             _registry(),
         )
 
-        self.assertEqual(result["primary_profile"], "P1")
-        self.assertEqual(result["primary_resume_number"], 1)
-        self.assertIn("P4", result["secondary_profiles"])
+        self.assertEqual(result["primary_profile"], "P4")
+        self.assertEqual(result["primary_resume_number"], 5)
         selected = {fact["id"] for fact in result["selected_facts"]}
-        self.assertIn("SPORT_004", selected)
+        self.assertNotIn("SPORT_004", selected)
         self.assertIn("UDM_001", selected)
         self.assertTrue(result["human_review_required"])
 

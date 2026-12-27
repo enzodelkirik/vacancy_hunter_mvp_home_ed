@@ -19,7 +19,7 @@ def _selected_ids(result):
 
 
 class CandidateFactRelevanceTests(unittest.TestCase):
-    def test_sports_event_vacancy_prioritizes_event_delivery_and_luzhniki_evidence(self):
+    def test_corporate_events_without_competition_anchors_do_not_pull_sports_facts(self):
         result = select_candidate_profile(
             {
                 "vacancy_id": "139293527",
@@ -33,11 +33,28 @@ class CandidateFactRelevanceTests(unittest.TestCase):
         )
 
         selected = _selected_ids(result)
-        self.assertTrue({"SPORT_001", "SPORT_002", "SPORT_003", "SPORT_004", "SPORT_005"} <= selected)
+        self.assertNotIn("SPORT_001", selected)
+        self.assertNotIn("SPORT_002", selected)
+        self.assertNotIn("SPORT_003", selected)
+        self.assertNotIn("SPORT_004", selected)
+        self.assertNotIn("SPORT_005", selected)
         self.assertNotIn("DYNAMO_001", selected)
-        self.assertNotIn("AEROMAX_003", selected)
+        self.assertEqual(result["primary_profile"], "P5")
         self.assertIn("large_scale_requirement", {gap["code"] for gap in result["gaps"]})
-        self.assertTrue(all(fact["matched_topics"] for fact in result["selected_facts"]))
+
+    def test_sports_tournament_selects_verified_sports_facts(self):
+        result = select_candidate_profile(
+            {
+                "title": "Руководитель спортивных проектов",
+                "description": (
+                    "Подготовка турниров и соревнований, работа с федерациями, "
+                    "подготовка спортивных объектов и координация подрядчиков."
+                ),
+            },
+            _real_registry(),
+        )
+        selected = _selected_ids(result)
+        self.assertTrue({"SPORT_001", "SPORT_002", "SPORT_004", "SPORT_006"} <= selected)
 
     def test_corporate_b2b_vacancy_prioritizes_client_and_negotiation_evidence(self):
         result = select_candidate_profile(
@@ -71,6 +88,22 @@ class CandidateFactRelevanceTests(unittest.TestCase):
         selected = _selected_ids(result)
         self.assertTrue({"UDM_008", "AEROMAX_003", "AEROMAX_004", "AEROMAX_005"} <= selected)
         self.assertNotIn("DYNAMO_001", selected)
+
+    def test_security_director_requirements_are_flagged_as_unverified(self):
+        result = select_candidate_profile(
+            {
+                "title": "Руководитель направления экономической безопасности",
+                "description": (
+                    "Проверка контрагентов, due diligence, внутренние расследования, "
+                    "руководство службой безопасности, AML/KYC."
+                ),
+            },
+            _real_registry(),
+        )
+        codes = {gap["code"] for gap in result["gaps"]}
+        self.assertTrue(
+            {"counterparty_due_diligence", "internal_investigations", "security_service_management", "aml_sanctions"} <= codes
+        )
 
     def test_general_operations_vacancy_uses_aeromax_and_operational_support_facts(self):
         result = select_candidate_profile(
@@ -154,13 +187,13 @@ class CandidateFactRelevanceTests(unittest.TestCase):
             [
                 {
                     "vacancy_id": "139293527",
-                    "title": "Менеджер корпоративных мероприятий / Event",
+                    "title": "Руководитель спортивных проектов",
                     "company": "Тест",
                     "url": "https://hh.ru/vacancy/139293527",
                     "total_score": 90,
                     "raw_text": (
-                        "Организация корпоративных спортивных мероприятий, "
-                        "подрядчики, логистика и подготовка площадок."
+                        "Подготовка спортивных турниров и соревнований, работа с федерациями, "
+                        "подрядчики, логистика и подготовка спортивных площадок."
                     ),
                 }
             ],
