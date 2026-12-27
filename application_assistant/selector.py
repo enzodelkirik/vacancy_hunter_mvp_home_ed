@@ -81,27 +81,81 @@ def _profile_scores(text: str) -> dict[str, int]:
     return scores
 
 
-def _fact_relevance(fact: dict[str, Any], text: str, selected_profiles: set[str]) -> int:
+_VACANCY_TOPIC_PATTERNS: dict[str, str] = {
+    "sports_events": r"спорт\\w*|sport\\w*|футбол\\w*|хокке\\w*|теннис\\w*|турнир\\w*|соревнован\\w*|чемпионат\\w*|матч\\w*|федерац\\w*|event\\w*|мероприят\\w*",
+    "sports_venues": r"арен\\w*|стадион\\w*|объект\\w*|инфраструктур\\w*|площадк\\w*|venue|facility",
+    "major_event": r"международн\\w*|чемпионат\\s+мира|финал|uefa|лига\\s+чемпионов|крупн\\w*\\s+мероприят|500\\s*\\+",
+    "venue_preparation": r"подготовк\\w*|готовност\\w*|техническ\\w*|монтаж\\w*|демонтаж\\w*|временн\\w*\\s+инфраструктур|тз|райдер",
+    "contractors": r"подрядчик\\w*|исполнител\\w*|монтаж\\w*|поставщик\\w*",
+    "team_management": r"команд\\w*|сотрудник\\w*|персонал\\w*|руководств\\w*|подчин\\w*|штат\\w*",
+    "corporate_clients": r"корпоративн\\w*\\s+клиент\\w*|b2b|клиент\\w*|account|аккаунт|customer",
+    "partnerships": r"партн\\w*|спонсор\\w*|sponsorship",
+    "negotiations": r"переговор\\w*|коммерческ\\w*\\s+предложен\\w*|презентац\\w*|согласован\\w*\\s+услов",
+    "proposals": r"коммерческ\\w*\\s+предложен\\w*|презентац\\w*",
+    "warm_sales": r"входящ\\w*|действующ\\w*\\s+клиент\\w*|рекомендац\\w*|партн\\w*\\s+канал|warm",
+    "contracts": r"договор\\w*|контракт\\w*|contract",
+    "client_service": r"сопровожд\\w*\\s+клиент\\w*|клиентск\\w*\\s+сервис|поддержк\\w*",
+    "operations": r"операцион\\w*|координац\\w*|процесс\\w*|project|проект\\w*|организац\\w*|административ\\w*",
+    "executive_support": r"помощник\\w*|заместител\\w*|руководител\\w*|генеральн\\w*\\s+директор|управленческ\\w*",
+    "tenders": r"тендер\\w*|закупк\\w*|конкурс\\w*",
+    "due_diligence": r"безопасност\\w*|контрагент\\w*|комплаенс|compliance|due\\s+diligence|провер\\w*|риск\\w*|risk",
+    "documentation": r"документ\\w*|делопроизвод\\w*|отч[её]т\\w*|регламент\\w*|лна|документооборот",
+    "hr_administration": r"кадр\\w*|персонал\\w*|hr|табел\\w*|при[её]м\\w*|увольнен\\w*|отпуск\\w*|воинск\\w*",
+    "hr_regulations": r"регламент\\w*|лна|локальн\\w*\\s+норматив\\w*|политик\\w*",
+    "process_design": r"создан\\w*\\s+систем\\w*|выстраив\\w*|внедрен\\w*|регламент\\w*|процесс\\w*",
+    "sports_organizations": r"хокке\\w*|клуб\\w*|федерац\\w*|спорт\\w*",
+    "public_authorities": r"государственн\\w*|фсб|министерств\\w*|госорган\\w*|военкомат\\w*|гш\\s+мо|государств\\w*\\s+структур",
+    "stakeholder_coordination": r"руководител\\w*\\s+подразделен\\w*|взаимодейств\\w*|координац\\w*|согласован\\w*",
+    "subsidiaries": r"дочерн\\w*|дзо|групп\\w*\\s+компан\\w*|холдинг\\w*",
+    "coordination": r"координац\\w*|взаимодейств\\w*|согласован\\w*|исполнител\\w*",
+    "problem_solving": r"оперативн\\w*|проблем\\w*|нестандарт\\w*|решен\\w*\\s+вопрос\\w*|урегулирован\\w*",
+    "security_coordination": r"безопасност\\w*|фсб|госорган\\w*|государственн\\w*\\s+структур",
+    "approvals": r"согласован\\w*|разрешен\\w*|допуск\\w*",
+    "inspections": r"провер\\w*|аудит\\w*|ревиз\\w*|инвентаризац\\w*|оценк\\w*\\s+рисков",
+    "reorganization": r"реорганизац\\w*|оптимизац\\w*|реструктуризац\\w*",
+    "project_coordination": r"проект\\w*|контракт\\w*|мониторинг\\w*|координац\\w*",
+    "reporting": r"отч[её]т\\w*|отч[её]тност\\w*|взаиморасч[её]т\\w*|закрывающ\\w*",
+    "independent_function": r"самостоятельн\\w*|автономн\\w*",
+    "commercial_projects": r"коммерческ\\w*|проект\\w*|чек\\w*|выручк\\w*|клиент\\w*",
+    "client_scale": r"крупн\\w*\\s+клиент\\w*|крупн\\w*\\s+компан\\w*|корпорац\\w*|газпром|ржд|росатом|средн\\w*\\s+чек",
+    "media_operations": r"пресс.?центр|сми|медиа|broadcast|tv|телевизион\\w*",
+    "sponsors": r"спонсор\\w*|фан.?зон\\w*|бренд\\w*|активац\\w*",
+    "event_scale": r"500\\s*\\+|более\\s+500|свыше\\s+500|масштаб\\w*|количеств\\w*\\s+мероприят",
+}
+
+
+def _vacancy_topics(text: str) -> set[str]:
+    return {
+        topic
+        for topic, pattern in _VACANCY_TOPIC_PATTERNS.items()
+        if _has(pattern, text)
+    }
+
+
+def _fact_relevance(
+    fact: dict[str, Any],
+    vacancy_topics: set[str],
+    selected_profiles: set[str],
+    primary_profile: str,
+) -> tuple[int, list[str]]:
     profiles = set(fact.get("profiles") or [])
     if not profiles.intersection(selected_profiles):
-        return 0
+        return 0, []
 
-    fact_text = _clean(
-        " ".join(
-            str(fact.get(key) or "")
-            for key in ("category", "fact", "safe_wording")
-        )
-    )
-    score = 1
-    for token in (
-        "спортив", "мероприят", "турнир", "чемпионат", "подрядчик",
-        "координац", "корпоратив", "переговор", "партнер", "партнёр",
-        "инфраструктур", "бюджет", "смет", "логистик",
-    ):
-        if token in text and token in fact_text:
-            score += 2
-    return score
+    # Clarification-only facts are never automatically promoted into a draft.
+    if fact.get("confidence") == "clarify":
+        return 0, []
 
+    fact_topics = set(fact.get("relevance_tags") or [])
+    matched_topics = sorted(fact_topics.intersection(vacancy_topics))
+    if not matched_topics:
+        return 0, []
+
+    score = 3 * len(matched_topics)
+    score += 2 if primary_profile in profiles else 1
+    if fact.get("confidence") == "careful":
+        score -= 1
+    return max(score, 1), matched_topics
 
 def _identify_gaps(text: str, facts: list[dict[str, Any]]) -> list[dict[str, str]]:
     """Internal warnings only; never present these as self-deprecating letter text."""
@@ -236,12 +290,13 @@ def select_candidate_profile(
 
     facts = list(facts_registry.get("facts") or [])
     selected_profiles = {primary, *secondary}
+    vacancy_topics = _vacancy_topics(text)
     ranked_facts = sorted(
         (
-            (_fact_relevance(fact, text, selected_profiles), index, fact)
+            (*_fact_relevance(fact, vacancy_topics, selected_profiles, primary), index, fact)
             for index, fact in enumerate(facts)
         ),
-        key=lambda item: (-item[0], item[1]),
+        key=lambda item: (-item[0], item[2]),
     )
     selected_facts = [
         {
@@ -250,8 +305,10 @@ def select_candidate_profile(
             "text": fact.get("safe_wording") or fact.get("fact") or "",
             "confidence": fact.get("confidence", ""),
             "profiles": fact.get("profiles") or [],
+            "matched_topics": matched_topics,
+            "relevance_score": relevance,
         }
-        for relevance, _, fact in ranked_facts
+        for relevance, matched_topics, _, fact in ranked_facts
         if relevance > 0
     ][:max_facts]
 
@@ -263,6 +320,7 @@ def select_candidate_profile(
         "secondary_profiles": secondary,
         "profile_scores": scores,
         "domain": "sports_event" if has_sport and has_event else "general",
+        "vacancy_topics": sorted(vacancy_topics),
         "selected_facts": selected_facts,
         "gaps": _identify_gaps(text, facts),
         "human_review_required": True,
