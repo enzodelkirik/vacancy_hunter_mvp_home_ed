@@ -235,12 +235,16 @@ def select_candidate_profile(
         and _has(r"account\s+director|директор\w*.*(?:клиент|аккаунт)", title_lower)
     )
     event_operations_role = (
-        has_event
+        has_sport
+        and has_event
         and _has(r"операционн\w*.*директор|event.*director|руководител\w*.*мероприят", title_lower)
         and _has(r"подрядчик\w*|смет\w*|договор\w*", text)
     )
 
     # Сначала определяем ведущую функцию должности, а не просто самое частое слово.
+    if not has_sport:
+        scores["P1"] = 0
+
     if _has(r"безопасност\w*|security|охран\w*|режим\w*", title_lower):
         primary = "P3"
     elif has_sport and _has(_FACILITY_RE.pattern, text):
