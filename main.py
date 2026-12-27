@@ -278,8 +278,6 @@ def run_drafts(settings: Settings, log_path: Path, run_id: str | None = None) ->
     """Generate local, fact-grounded cover-letter drafts; never submit applications."""
     started = time.monotonic()
     run_id = run_id or _run_id_from_log(log_path, "drafts")
-    logging.info("RUN_ID=%s | COMMAND=drafts | STATUS=STARTED", run_id)
-
     db = VacancyDatabase(settings.paths.db_path)
     vacancies = db.get_all_vacancies()
     registry = load_candidate_facts()
