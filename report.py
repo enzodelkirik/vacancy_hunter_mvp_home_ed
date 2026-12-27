@@ -371,7 +371,7 @@ class ReportGenerator:
                     plan["facts"], plan["gaps"], plan["description_status"],
                     plan["review_status"], draft.get("letter", ""),
                     "; ".join(draft.get("used_fact_ids", [])),
-                    "\\n".join(draft.get("warnings", [])),
+                    "\n".join(draft.get("warnings", [])),
                     draft.get("status", "Черновик ещё не создавался"),
                 ])
         except (OSError, ValueError, TypeError) as exc:
