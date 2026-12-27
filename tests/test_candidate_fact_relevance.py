@@ -89,6 +89,22 @@ class CandidateFactRelevanceTests(unittest.TestCase):
         self.assertTrue({"UDM_008", "AEROMAX_003", "AEROMAX_004", "AEROMAX_005"} <= selected)
         self.assertNotIn("DYNAMO_001", selected)
 
+    def test_security_director_requirements_are_flagged_as_unverified(self):
+        result = select_candidate_profile(
+            {
+                "title": "Руководитель направления экономической безопасности",
+                "description": (
+                    "Проверка контрагентов, due diligence, внутренние расследования, "
+                    "руководство службой безопасности, AML/KYC."
+                ),
+            },
+            _real_registry(),
+        )
+        codes = {gap["code"] for gap in result["gaps"]}
+        self.assertTrue(
+            {"counterparty_due_diligence", "internal_investigations", "security_service_management", "aml_sanctions"} <= codes
+        )
+
     def test_general_operations_vacancy_uses_aeromax_and_operational_support_facts(self):
         result = select_candidate_profile(
             {
