@@ -218,7 +218,7 @@ def select_candidate_profile(
             has_event
             or sports_account_director
             or sports_branding_role
-            or _has(r"статист\\w*|statistic", title_lower)
+            or _has(r"статист\w*|statistic", title_lower)
         )
     ) or event_operations_role
     if not p1_domain_match:
