@@ -10,6 +10,10 @@ class OllamaError(RuntimeError):
     """Raised when the local Ollama service cannot complete a request."""
 
 
+class OllamaTimeoutError(OllamaError):
+    """Raised when a local model response exceeds the configured timeout."""
+
+
 class OllamaClient:
     """Small HTTP client restricted to a local Ollama instance."""
 
@@ -19,7 +23,9 @@ class OllamaClient:
         model: str = "qwen3:4b",
         timeout_seconds: int = 240,
         temperature: float = 0.2,
-        num_predict: int = 700,
+        num_predict: int = 450,
+        think: bool = False,
+        keep_alive: str = "10m",
     ) -> None:
         parsed = urlparse(base_url)
         if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
@@ -29,6 +35,8 @@ class OllamaClient:
         self.timeout_seconds = max(30, int(timeout_seconds))
         self.temperature = float(temperature)
         self.num_predict = max(128, int(num_predict))
+        self.think = bool(think)
+        self.keep_alive = str(keep_alive or "10m")
 
     def check_available(self) -> None:
         try:
@@ -62,6 +70,8 @@ class OllamaClient:
             "messages": messages,
             "stream": False,
             "format": "json",
+            "think": self.think,
+            "keep_alive": self.keep_alive,
             "options": {
                 "temperature": self.temperature,
                 "num_predict": self.num_predict,
@@ -76,7 +86,7 @@ class OllamaClient:
             response.raise_for_status()
             result = response.json()
         except requests.Timeout as exc:
-            raise OllamaError(
+            raise OllamaTimeoutError(
                 f"Локальная модель не уложилась в тайм-аут {self.timeout_seconds} сек."
             ) from exc
         except requests.RequestException as exc:
