@@ -212,7 +212,7 @@ class ReportGenerator:
                     lc.hyperlink = raw_link
                     lc.font = link_font
 
-    def export_excel(self, vacancies: list[dict[str, Any]], output_path: str | Path | None = None) -> Path:
+    def export_excel(\n        self,\n        vacancies: list[dict[str, Any]],\n        output_path: str | Path | None = None,\n        application_drafts: dict[str, dict[str, Any]] | None = None,\n    ) -> Path:
         excel_default = _cfg_str(self.settings.paths, "excel_path", "output/vacancies_mvp.xlsx")
         target = Path(output_path or excel_default)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -349,6 +349,8 @@ class ReportGenerator:
             "Баллы", "Вакансия", "Компания", "Ссылка", "Основное резюме",
             "Дополнительные резюме", "Почему выбрано", "Подходящие факты из реестра",
             "Требует внимания", "Описание вакансии", "Статус проверки",
+            "Черновик сопроводительного", "Использованные факты", "Предупреждения проверки",
+            "Статус черновика",
         ]
         application_sheet.append(application_headers)
         try:
@@ -357,11 +359,15 @@ class ReportGenerator:
                 priority, facts_registry, min_score=min_export
             )
             for plan in application_plans:
+                draft = (application_drafts or {}).get(str(plan["vacancy_id"]), {})
                 application_sheet.append([
                     plan["score"], plan["title"], plan["company"], plan["url"],
                     plan["primary_resume"], plan["secondary_resumes"], plan["reason"],
                     plan["facts"], plan["gaps"], plan["description_status"],
-                    plan["review_status"],
+                    plan["review_status"], draft.get("letter", ""),
+                    "; ".join(draft.get("used_fact_ids", [])),
+                    "\\n".join(draft.get("warnings", [])),
+                    draft.get("status", "Черновик ещё не создавался"),
                 ])
         except (OSError, ValueError, TypeError) as exc:
             application_sheet.append([
@@ -422,6 +428,7 @@ class ReportGenerator:
         for col, width in {
             "A": 10, "B": 38, "C": 26, "D": 42, "E": 38, "F": 42,
             "G": 58, "H": 72, "I": 64, "J": 34, "K": 20,
+            "L": 80, "M": 24, "N": 64, "O": 28,
         }.items():
             application_sheet.column_dimensions[col].width = width
         summary.column_dimensions["A"].width = 42
