@@ -42,7 +42,7 @@ _PROFILE_PATTERNS: dict[str, tuple[tuple[str, int], ...]] = {
     ),
 }
 
-_PROFILE_TO_RESUME = {"P1": 1, "P2": 2, "P3": 3, "P4": 4, "P5": 5}
+_PROFILE_TO_RESUME = {"P1": 1, "P2": 4, "P3": 3, "P4": 5, "P5": 2}
 
 
 def _clean(value: Any) -> str:
