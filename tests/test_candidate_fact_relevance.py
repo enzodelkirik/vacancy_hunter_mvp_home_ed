@@ -1,4 +1,5 @@
 import json
+import unittest
 from pathlib import Path
 
 from application_assistant.selector import select_candidate_profile
@@ -16,97 +17,103 @@ def _selected_ids(result):
     return {fact["id"] for fact in result["selected_facts"]}
 
 
-def test_sports_event_vacancy_prioritizes_event_delivery_and_luzhniki_evidence():
-    result = select_candidate_profile(
-        {
-            "vacancy_id": "139293527",
-            "title": "Менеджер корпоративных мероприятий / Event",
-            "description": (
-                "Организация корпоративных спортивных мероприятий, более 500 мероприятий, "
-                "бюджеты от 5 млн рублей, подрядчики, логистика, корпоративный спорт."
-            ),
-        },
-        _real_registry(),
-    )
+class CandidateFactRelevanceTests(unittest.TestCase):
+    def test_sports_event_vacancy_prioritizes_event_delivery_and_luzhniki_evidence(self):
+        result = select_candidate_profile(
+            {
+                "vacancy_id": "139293527",
+                "title": "Менеджер корпоративных мероприятий / Event",
+                "description": (
+                    "Организация корпоративных спортивных мероприятий, более 500 мероприятий, "
+                    "бюджеты от 5 млн рублей, подрядчики, логистика, корпоративный спорт."
+                ),
+            },
+            _real_registry(),
+        )
 
-    selected = _selected_ids(result)
-    assert {"SPORT_001", "SPORT_002", "SPORT_003", "SPORT_004", "SPORT_005"} <= selected
-    assert "DYNAMO_001" not in selected
-    assert "AEROMAX_003" not in selected
-    assert "large_scale_requirement" in {gap["code"] for gap in result["gaps"]}
-    assert all(fact["matched_topics"] for fact in result["selected_facts"])
+        selected = _selected_ids(result)
+        self.assertTrue({"SPORT_001", "SPORT_002", "SPORT_003", "SPORT_004", "SPORT_005"} <= selected)
+        self.assertNotIn("DYNAMO_001", selected)
+        self.assertNotIn("AEROMAX_003", selected)
+        self.assertIn("large_scale_requirement", {gap["code"] for gap in result["gaps"]})
+        self.assertTrue(all(fact["matched_topics"] for fact in result["selected_facts"]))
+
+    def test_corporate_b2b_vacancy_prioritizes_client_and_negotiation_evidence(self):
+        result = select_candidate_profile(
+            {
+                "title": "Менеджер по продажам и партнёрствам",
+                "description": (
+                    "Корпоративные партнёры, действующие клиенты, B2B-переговоры, "
+                    "коммерческие предложения и сопровождение договоров."
+                ),
+            },
+            _real_registry(),
+        )
+
+        selected = _selected_ids(result)
+        self.assertTrue({"UDM_001", "UDM_002", "UDM_003", "UDM_004", "UDM_005", "UDM_CURRENT_001"} <= selected)
+        self.assertNotIn("SPORT_004", selected)
+        self.assertNotIn("DYNAMO_001", selected)
+
+    def test_counterparty_security_vacancy_uses_security_and_due_diligence_facts(self):
+        result = select_candidate_profile(
+            {
+                "title": "Руководитель направления экономической безопасности",
+                "description": (
+                    "Проверка контрагентов, due diligence, комплаенс, оценка рисков, "
+                    "проверочные мероприятия и взаимодействие с государственными структурами."
+                ),
+            },
+            _real_registry(),
+        )
+
+        selected = _selected_ids(result)
+        self.assertTrue({"UDM_008", "AEROMAX_003", "AEROMAX_004", "AEROMAX_005"} <= selected)
+        self.assertNotIn("DYNAMO_001", selected)
+
+    def test_general_operations_vacancy_uses_aeromax_and_operational_support_facts(self):
+        result = select_candidate_profile(
+            {
+                "title": "Руководитель операционного направления",
+                "description": (
+                    "Операционная координация дочерних обществ, решение текущих проблем, "
+                    "межфункциональное взаимодействие и сопровождение проектов."
+                ),
+            },
+            _real_registry(),
+        )
+
+        selected = _selected_ids(result)
+        self.assertTrue({"AEROMAX_001", "AEROMAX_002", "AEROMAX_007"} <= selected)
+        self.assertNotIn("DYNAMO_001", selected)
+
+    def test_clarification_only_facts_are_never_selected_automatically(self):
+        registry = _real_registry()
+        registry["facts"].append(
+            {
+                "id": "TEST_CLARIFY",
+                "category": "уточнение",
+                "fact": "Факт требует дополнительного подтверждения.",
+                "safe_wording": "Непроверенная формулировка.",
+                "confidence": "clarify",
+                "profiles": ["P1"],
+                "relevance_tags": ["sports_events"],
+            }
+        )
+        result = select_candidate_profile(
+            {
+                "title": "Руководитель спортивных мероприятий",
+                "description": "Организация спортивных мероприятий и турниров.",
+            },
+            registry,
+        )
+        self.assertNotIn("TEST_CLARIFY", _selected_ids(result))
+
+    def test_every_registry_fact_has_relevance_tags(self):
+        facts = _real_registry()["facts"]
+        missing = [fact["id"] for fact in facts if not fact.get("relevance_tags")]
+        self.assertEqual(missing, [])
 
 
-def test_corporate_b2b_vacancy_prioritizes_client_and_negotiation_evidence():
-    result = select_candidate_profile(
-        {
-            "title": "Менеджер по продажам и партнёрствам",
-            "description": (
-                "Корпоративные партнёры, действующие клиенты, B2B-переговоры, "
-                "коммерческие предложения и сопровождение договоров."
-            ),
-        },
-        _real_registry(),
-    )
-
-    selected = _selected_ids(result)
-    assert {"UDM_001", "UDM_002", "UDM_003", "UDM_004", "UDM_005", "UDM_CURRENT_001"} <= selected
-    assert "SPORT_004" not in selected
-    assert "DYNAMO_001" not in selected
-
-
-def test_counterparty_security_vacancy_uses_security_and_due_diligence_facts():
-    result = select_candidate_profile(
-        {
-            "title": "Руководитель направления экономической безопасности",
-            "description": (
-                "Проверка контрагентов, due diligence, комплаенс, оценка рисков, "
-                "проверочные мероприятия и взаимодействие с государственными структурами."
-            ),
-        },
-        _real_registry(),
-    )
-
-    selected = _selected_ids(result)
-    assert {"UDM_008", "AEROMAX_003", "AEROMAX_004", "AEROMAX_005"} <= selected
-    assert "DYNAMO_001" not in selected
-
-
-def test_general_operations_vacancy_uses_aeromax_and_operational_support_facts():
-    result = select_candidate_profile(
-        {
-            "title": "Руководитель операционного направления",
-            "description": (
-                "Операционная координация дочерних обществ, решение текущих проблем, "
-                "межфункциональное взаимодействие и сопровождение проектов."
-            ),
-        },
-        _real_registry(),
-    )
-
-    selected = _selected_ids(result)
-    assert {"AEROMAX_001", "AEROMAX_002", "AEROMAX_007"} <= selected
-    assert "DYNAMO_001" not in selected
-
-
-def test_clarification_only_facts_are_never_selected_automatically():
-    registry = _real_registry()
-    registry["facts"].append(
-        {
-            "id": "TEST_CLARIFY",
-            "category": "уточнение",
-            "fact": "Факт требует дополнительного подтверждения.",
-            "safe_wording": "Непроверенная формулировка.",
-            "confidence": "clarify",
-            "profiles": ["P1"],
-            "relevance_tags": ["sports_events"],
-        }
-    )
-    result = select_candidate_profile(
-        {
-            "title": "Руководитель спортивных мероприятий",
-            "description": "Организация спортивных мероприятий и турниров.",
-        },
-        registry,
-    )
-    assert "TEST_CLARIFY" not in _selected_ids(result)
+if __name__ == "__main__":
+    unittest.main()
