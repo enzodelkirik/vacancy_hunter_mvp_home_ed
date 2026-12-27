@@ -86,9 +86,11 @@ class CandidateFactRelevanceTests(unittest.TestCase):
 
         selected = _selected_ids(result)
         self.assertTrue({"AEROMAX_001", "AEROMAX_002"} <= selected)
-        self.assertNotIn("AEROMAX_007", selected)
-        self.assertNotIn("UDM_007", selected)
-        self.assertNotIn("UDM_CURRENT_003", selected)
+        for unrelated in (
+            "AEROMAX_007", "UDM_001", "UDM_005", "UDM_006",
+            "UDM_007", "UDM_CURRENT_003", "DYNAMO_006", "SPORT_003",
+        ):
+            self.assertNotIn(unrelated, selected)
         self.assertNotIn("DYNAMO_001", selected)
 
     def test_it_security_vacancy_does_not_receive_counterparty_or_hr_facts(self):
