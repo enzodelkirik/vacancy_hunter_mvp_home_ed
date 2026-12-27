@@ -113,7 +113,7 @@ class Settings:
     paths: _AttrDict
     queries: list[str]
     profiles: _ProfilesCollection
-    application_assistant: _AttrDict
+    application_assistant: _AttrDict = field(default_factory=_AttrDict)
     global_title_penalties: list[tuple[str, float]] = field(default_factory=list)
     global_body_penalties: list[tuple[str, float]] = field(default_factory=list)
 
