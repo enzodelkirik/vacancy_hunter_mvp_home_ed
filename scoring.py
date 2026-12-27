@@ -37,9 +37,9 @@ _SPORT_CORE_RE = re.compile(
     re.IGNORECASE,
 )
 _SPORT_FUNCTION_RE = re.compile(
-    r"\b(проект\w*|мероприят\w*|турнир\w*|соревнован\w*|чемпионат\w*|"
-    r"первенств\w*|спартакиад\w*|матч\w*|федерац\w*|клуб\w*|"
-    r"трениров\w*|развит\w*\s+спорт\w*)\b",
+    r"\b(спортивн\w*\s+проект\w*|проект\w*\s+в\s+сфер\w*\s+спорт\w*|"
+    r"развит\w*\s+спорт\w*|турнир\w*|соревнован\w*|чемпионат\w*|"
+    r"первенств\w*|спартакиад\w*|матч\w*|федерац\w*|спортивн\w*\s+клуб\w*)\b",
     re.IGNORECASE,
 )
 _SPORT_VENUE_RE = re.compile(
@@ -53,7 +53,7 @@ _SPORT_PARTNERSHIP_RE = re.compile(
     re.IGNORECASE,
 )
 _SPORT_NON_TARGET_FUNCTION_RE = re.compile(
-    r"\b(продукт\w*|product\w*|маркетинг\w*|marketing|контент\w*|редактор\w*|"
+    r"\b(продукт\w*|product\w*|контент\w*|редактор\w*|"
     r"медиа\w*|smm|покер\w*|poker|беттинг\w*|букмекер\w*|казино\w*|"
     r"спортивн\w*\s+питан\w*|nutrition)\b",
     re.IGNORECASE,
@@ -761,8 +761,8 @@ def score_vacancy(
 
     skills_bonus_max = float(scoring_cfg.get("skills_bonus_max", 6.0))
 
-    best_id = 1
-    best_name = "Профиль 1"
+    best_id = None
+    best_name = "Нет подходящего профиля"
     best_score = 0.0
     best_reasons: list[str] = []
     best_skill_summary = ""
@@ -807,8 +807,8 @@ def score_vacancy(
         capped_pos = min(65.0, raw_pos * p_weight)
         total_p = _clamp_0_100(capped_pos + skill_bonus + common_bonus - common_penalty - raw_neg)
         if p_code in _PROFILE_DOMAIN_ANCHORS and not _has_profile_domain_anchor(p_code, full_text):
-            total_p = min(total_p, 40.0)
-            matched_tags.append("нет профильного отраслевого/функционального якоря: рейтинг ограничен 40")
+            total_p = 0.0
+            matched_tags.append("нет профильного отраслевого/функционального якоря: профиль не подходит")
 
         if p_code == "P3" and _P3_UNVERIFIED_CORE_RE.search(full_text):
             total_p = min(total_p, 48.0)
