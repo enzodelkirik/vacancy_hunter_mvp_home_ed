@@ -203,6 +203,15 @@ def validate_letter_draft(
     return list(dict.fromkeys(warnings))
 
 
+def _parse_valid_draft_response(response: dict[str, Any]) -> dict[str, Any]:
+    parsed = _parse_model_json(str(response.get("content") or ""))
+    if not isinstance(parsed.get("letter"), str):
+        raise DraftingError("JSON-ответ не содержит строковое поле letter.")
+    if not isinstance(parsed.get("used_fact_ids"), list):
+        raise DraftingError("JSON-ответ не содержит массив used_fact_ids.")
+    return parsed
+
+
 def generate_cover_letter(
     client: Any,
     vacancy: dict[str, Any],
@@ -211,7 +220,34 @@ def generate_cover_letter(
     selected_facts = list(selection.get("selected_facts") or [])
     messages = build_letter_messages(vacancy, selection)
     response = client.chat_json(messages)
-    parsed = _parse_model_json(str(response.get("content") or ""))
+    first_content = str(response.get("content") or "")
+    try:
+        parsed = _parse_valid_draft_response(response)
+    except DraftingError as first_error:
+        repair_messages = [
+            *messages,
+            {"role": "assistant", "content": first_content[:6000]},
+            {
+                "role": "user",
+                "content": (
+                    "Предыдущий ответ не прошёл проверку JSON. Исправь только формат "
+                    "и структуру. Не добавляй и не меняй факты кандидата. Верни один "
+                    "корректный JSON-объект с полями letter (строка), used_fact_ids "
+                    "(массив строк) и warnings (массив строк). Без Markdown и пояснений."
+                ),
+            },
+        ]
+        repair_response = client.chat_json(repair_messages)
+        try:
+            parsed = _parse_valid_draft_response(repair_response)
+        except DraftingError as second_error:
+            second_content = str(repair_response.get("content") or "")
+            raise DraftingError(
+                "Модель дважды вернула некорректный JSON "
+                f"(первый ответ: {len(first_content)} символов; "
+                f"повторный: {len(second_content)} символов). "
+                f"Первая ошибка: {first_error} Вторая ошибка: {second_error}"
+            ) from second_error
 
     letter = str(parsed.get("letter") or "").strip()
     raw_ids = parsed.get("used_fact_ids") or []
