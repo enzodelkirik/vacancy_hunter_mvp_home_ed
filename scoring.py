@@ -764,8 +764,6 @@ def score_vacancy(
         common_penalty += 5.0
         reasons.append("размытая зона/рутина (-5)")
 
-    skills_bonus_max = float(scoring_cfg.get("skills_bonus_max", 6.0))
-
     best_id = None
     best_name = "Нет подходящего профиля"
     best_score = 0.0
@@ -804,9 +802,8 @@ def score_vacancy(
                 raw_neg += neg_val
                 matched_tags.append(f"-{kw} (-{neg_val:g})")
 
-        skill_info = analyze_profile_skills(dict(profile), full_text)
-        # Это совпадение терминов в тексте вакансии, а не подтверждение
-        # компетенций кандидата. Не прибавляем его к рейтингу соответствия.
+        # Реестр фактов кандидата пока не подключён к основному скореру.
+        # Поэтому совпадения терминов требований вакансии не считаем навыками кандидата.
         skill_bonus = 0.0
 
         capped_pos = min(65.0, raw_pos * p_weight)
@@ -830,10 +827,13 @@ def score_vacancy(
             best_id = pid
             best_name = p_name
             best_reasons = matched_tags[:8]
-            best_skill_summary = skill_info["summary"]
-            best_skill_pct = skill_info["match_pct"]
-            best_matched_skills = skill_info["matched_skills"]
-            best_missing_skills = skill_info["missing_skills"]
+            best_skill_summary = (
+                "Навыки кандидата не оцениваются по словам из вакансии; "
+                "нужна отдельная сверка с реестром подтверждённых фактов."
+            )
+            best_skill_pct = 0
+            best_matched_skills = []
+            best_missing_skills = []
 
     high_th = float(scoring_cfg.get("priority_high", 72))
     med_th = float(scoring_cfg.get("priority_medium", 52))
