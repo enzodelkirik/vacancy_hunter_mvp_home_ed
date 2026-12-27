@@ -33,6 +33,7 @@ TOPIC_TITLES = {
     "executive_support": "поддержка руководства",
     "tenders": "тендеры",
     "due_diligence": "проверка контрагентов и рисков",
+    "counterparty_checks": "проверка контрагентов и клиентов",
     "documentation": "документооборот",
     "hr_administration": "кадровое администрирование",
     "hr_regulations": "кадровые регламенты",
