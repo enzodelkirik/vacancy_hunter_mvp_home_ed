@@ -82,7 +82,7 @@ class PersistenceAndReportTests(unittest.TestCase):
         self.addCleanup(workbook.close)
         self.assertEqual(
             workbook.sheetnames,
-            ["Сводка", "Приоритет", "Все вакансии", "По профилям", "Обработанные", "Контроль качества"],
+            ["Сводка", "Приоритет", "Все вакансии", "По профилям", "Обработанные", "Контроль качества", "Подготовка отклика"],
         )
         sheet = workbook["Приоритет"]
         values = list(sheet.values)
@@ -95,6 +95,16 @@ class PersistenceAndReportTests(unittest.TestCase):
         self.assertIn("Фикс. от", all_headers)
         self.assertIn("P5: Операционка", all_headers)
         self.assertEqual(all_sheet["G2"].value, 250000)
+
+        application_sheet = workbook["Подготовка отклика"]
+        application_headers = [cell.value for cell in application_sheet[1]]
+        self.assertIn("Основное резюме", application_headers)
+        self.assertIn("Подходящие факты из реестра", application_headers)
+        self.assertIn("Требует внимания", application_headers)
+        self.assertGreaterEqual(application_sheet.max_row, 2)
+        self.assertIn("Резюме №1", str(application_sheet["E2"].value))
+        self.assertEqual(application_sheet["B2"].hyperlink.target, "https://hh.ru/vacancy/987654321")
+        self.assertEqual(application_sheet["D2"].hyperlink.target, "https://hh.ru/vacancy/987654321")
 
         self.assertTrue(markdown_path.is_file())
         markdown = markdown_path.read_text(encoding="utf-8")
