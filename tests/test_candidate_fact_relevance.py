@@ -84,7 +84,8 @@ class CandidateFactRelevanceTests(unittest.TestCase):
         )
 
         selected = _selected_ids(result)
-        self.assertTrue({"AEROMAX_001", "AEROMAX_002", "AEROMAX_007"} <= selected)
+        self.assertTrue({"AEROMAX_001", "AEROMAX_002", "UDM_007", "UDM_CURRENT_003"} <= selected)
+        self.assertNotIn("AEROMAX_007", selected)
         self.assertNotIn("DYNAMO_001", selected)
 
     def test_clarification_only_facts_are_never_selected_automatically(self):
