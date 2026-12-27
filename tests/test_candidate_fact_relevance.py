@@ -85,9 +85,40 @@ class CandidateFactRelevanceTests(unittest.TestCase):
         )
 
         selected = _selected_ids(result)
-        self.assertTrue({"AEROMAX_001", "AEROMAX_002", "UDM_007", "UDM_CURRENT_003"} <= selected)
+        self.assertTrue({"AEROMAX_001", "AEROMAX_002"} <= selected)
         self.assertNotIn("AEROMAX_007", selected)
+        self.assertNotIn("UDM_007", selected)
+        self.assertNotIn("UDM_CURRENT_003", selected)
         self.assertNotIn("DYNAMO_001", selected)
+
+    def test_it_security_vacancy_does_not_receive_counterparty_or_hr_facts(self):
+        result = select_candidate_profile(
+            {
+                "title": "Специалист по информационной безопасности",
+                "description": (
+                    "IT-безопасность, контроль доступа, кибербезопасность, "
+                    "реагирование на инциденты и защита информационных систем."
+                ),
+            },
+            _real_registry(),
+        )
+        selected = _selected_ids(result)
+        self.assertEqual(selected, set())
+
+    def test_personnel_security_vacancy_does_not_confuse_hr_administration_with_security(self):
+        result = select_candidate_profile(
+            {
+                "title": "Специалист по кадровой безопасности",
+                "description": (
+                    "Проверка кандидатов, внутренняя безопасность, "
+                    "кадровая безопасность и контроль рисков персонала."
+                ),
+            },
+            _real_registry(),
+        )
+        selected = _selected_ids(result)
+        self.assertNotIn("DYNAMO_001", selected)
+        self.assertNotIn("DYNAMO_002", selected)
 
     def test_clarification_only_facts_are_never_selected_automatically(self):
         registry = _real_registry()
