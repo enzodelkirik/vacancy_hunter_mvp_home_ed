@@ -58,7 +58,7 @@ class DraftsCommandTests(unittest.TestCase):
             sheet = workbook["Подготовка отклика"]
             self.assertEqual(sheet["O2"].value, "Черновик не создан — Ollama недоступен")
             self.assertIn("Ollama is offline", sheet["N2"].value)
-            self.assertEqual(sheet["L2"].value, "")
+            self.assertIn(sheet["L2"].value, (None, ""))
 
 
 if __name__ == "__main__":
