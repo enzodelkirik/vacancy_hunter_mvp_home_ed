@@ -170,6 +170,9 @@ def _fact_relevance(
     matched_topics = sorted(fact_topics.intersection(vacancy_topics))
     if not matched_topics:
         return 0, []
+    sport_fact_tags = {"sports_events", "sports_venues", "sports_organizations"}
+    if fact_topics.intersection(sport_fact_tags) and not set(matched_topics).intersection(sport_fact_tags):
+        return 0, []
 
     score = 3 * len(matched_topics)
     score += 2 if primary_profile in profiles else 1
@@ -282,7 +285,9 @@ def select_candidate_profile(
         primary = "P2"
     elif sports_partnership_role:
         primary = "P2"
-    elif sports_branding_role or sports_project_role:
+    elif sports_branding_role:
+        primary = "P2"
+    elif sports_project_role:
         primary = "P1"
     elif has_sport and (has_sport_project or has_sport_competition or sports_account_director or _has(r"статист\w*|statistic", title_lower)):
         primary = "P1"
@@ -303,7 +308,7 @@ def select_candidate_profile(
     p1_domain_match = (
         has_sport
         and (
-            has_sport_project
+            (has_sport_project and not sports_branding_role)
             or has_sport_competition
             or sports_account_director
             or _has(r"статист\w*|statistic", title_lower)
@@ -311,7 +316,7 @@ def select_candidate_profile(
     ) or event_operations_role
     if not p1_domain_match:
         scores["P1"] = 0
-    if sports_partnership_role:
+    if sports_partnership_role or sports_branding_role:
         scores["P2"] += 5
     if has_sport and has_sport_venue:
         scores["P2"] += 3
