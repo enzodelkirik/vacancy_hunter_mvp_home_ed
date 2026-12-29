@@ -393,6 +393,8 @@ class ReportGenerator:
         ws_review = add_data_sheet("Нужна проверка", needs_review)
         ws_low = add_data_sheet("Низкая вероятность", low_items)
         ws_all = add_data_sheet("Все вакансии", sorted(enriched, key=_score_val, reverse=True))
+        ws_profiles = add_data_sheet("По профилям", sorted(enriched, key=_score_val, reverse=True))
+        ws_handled = add_data_sheet("Обработанные", handled)
 
         queue_sheet = wb.create_sheet("Очередь загрузки")
         queue_headers = [
@@ -458,8 +460,6 @@ class ReportGenerator:
             for row in history_rows:
                 history_sheet.append(row)
 
-        ws_profiles = None
-        ws_handled = None
         quality = wb.create_sheet("Контроль качества")
         quality_headers = ["Проблема / маркер", "Вакансия", "Компания", "Баллы", "Статус", "Дата публикации", "Ссылка", "ID"]
         quality.append(quality_headers)
@@ -535,7 +535,7 @@ class ReportGenerator:
             for row in ws.iter_rows(min_row=2):
                 for cell in row:
                     cell.alignment = Alignment(vertical="top", wrap_text=True)
-                if ws.title in {"Высокий приоритет", "Стоит посмотреть", "Нужна проверка", "Низкая вероятность", "Все вакансии"}:
+                if ws.title in {"Высокий приоритет", "Стоит посмотреть", "Нужна проверка", "Низкая вероятность", "Все вакансии", "По профилям", "Обработанные"}:
                     row[1].fill = priority_fills.get(str(row[1].value).lower(), PatternFill(fill_type=None))
                     url = str(row[25].value or "").strip()
                     if url.startswith(("https://", "http://")):
@@ -569,7 +569,7 @@ class ReportGenerator:
             "Q": 15, "R": 15, "S": 15, "T": 15, "U": 15, "V": 36, "W": 48, "X": 48,
             "Y": 60, "Z": 40, "AA": 16, "AB": 14,
         }
-        for ws in (ws_priority, ws_look, ws_review, ws_low, ws_all):
+        for ws in (ws_priority, ws_look, ws_review, ws_low, ws_all, ws_profiles, ws_handled):
             for col, width in widths.items():
                 ws.column_dimensions[col].width = width
         for col, width in {
