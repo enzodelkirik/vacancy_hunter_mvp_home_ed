@@ -38,7 +38,7 @@ class MultidimensionalScoringTests(unittest.TestCase):
         self.assertGreater(result["profile_scores"]["P1"], 48)
         self.assertEqual(result["best_profile_id"], 1)
 
-    def test_sports_venue_primary_profile_wins_shared_evidence_tie(self):
+    def test_sports_venue_primary_profile_wins_over_generic_cross_profile_facts(self):
         result = self.score(
             "Руководитель спортивного объекта",
             (
@@ -59,10 +59,7 @@ class MultidimensionalScoringTests(unittest.TestCase):
         )
         self.assertEqual(selection["primary_profile"], "P2", msg=str(selection))
         self.assertGreater(result["profile_scores"]["P2"], 0)
-        self.assertEqual(
-            result["best_profile_id"], 2,
-            msg=f"profile_scores={result['profile_scores']}; evidence_ids={result['candidate_evidence_ids']}",
-        )
+        self.assertEqual(result["best_profile_id"], 2)
 
     def test_aml_keyword_does_not_create_candidate_experience(self):
         result = self.score(
