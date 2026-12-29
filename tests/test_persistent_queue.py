@@ -1,7 +1,7 @@
 """Regression tests for the persistent vacancy-detail queue and score storage."""
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from pathlib import Path
 
 from config import Settings
@@ -150,11 +150,11 @@ class PersistentQueueTests(unittest.TestCase):
             {**second, "_queue_score": 80},
         ])
 
-        fake_searcher = unittest.mock.Mock()
+        fake_searcher = Mock()
         fake_searcher._load_vacancy_details.side_effect = lambda item: {
             **item, "details_loaded": 1, "raw_text": "Полное описание вакансии"
         }
-        fake_scorer = unittest.mock.Mock()
+        fake_scorer = Mock()
         fake_scorer.score.return_value = {"total_score": 77, "dimension_scores": {}}
 
         with patch("main.HHSearcher", return_value=fake_searcher), patch(
