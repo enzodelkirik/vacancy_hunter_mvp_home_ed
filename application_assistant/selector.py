@@ -82,7 +82,7 @@ def _profile_scores(text: str) -> dict[str, int]:
 
 _VACANCY_TOPIC_PATTERNS: dict[str, str] = {
     "sports_events": r"спорт\w*|sport\w*|футбол\w*|хокке\w*|теннис\w*|турнир\w*|соревнован\w*|чемпионат\w*|матч\w*|федерац\w*|event\w*|мероприят\w*",
-    "sports_venues": r"арен\w*|стадион\w*|объект\w*|инфраструктур\w*|площадк\w*|venue|facility",
+    "sports_venues": r"спортивн\w*\s+(?:объект\w*|комплекс\w*|площадк\w*)|стадион\w*|арен\w*|ледов\w*\s+дворец\w*|venue|facility",
     "major_event": r"международн\w*|чемпионат\s+мира|финал|uefa|лига\s+чемпионов|крупн\w*\s+мероприят",
     "venue_preparation": r"подготовк\w*|готовност\w*|техническ\w*|монтаж\w*|демонтаж\w*|временн\w*\s+инфраструктур|тз|райдер",
     "contractors": r"подрядчик\w*|исполнител\w*|монтаж\w*|поставщик\w*",
