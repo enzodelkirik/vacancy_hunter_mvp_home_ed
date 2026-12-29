@@ -1,0 +1,84 @@
+import unittest
+
+from config import Settings
+from scoring import score_vacancy
+
+
+class MultidimensionalScoringTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.config = Settings.load("config.json")
+
+    def score(self, title, description, **extra):
+        return score_vacancy(
+            {"title": title, "description": description, "city": "Москва", **extra},
+            self.config,
+        )
+
+    def test_result_contains_six_independent_dimensions(self):
+        result = self.score(
+            "Руководитель спортивных проектов",
+            "Организация спортивных турниров, работа с федерациями и подрядчиками.",
+            salary_from=240000, salary_currency="RUB", salary_gross=False,
+            employment="Полная занятость",
+        )
+        self.assertEqual(set(result["dimension_scores"]), {
+            "professional_fit", "industry_affinity", "critical_requirements",
+            "finance", "organizational_conditions", "information_completeness",
+        })
+
+    def test_professional_fit_uses_confirmed_candidate_facts(self):
+        result = self.score(
+            "Руководитель спортивных проектов",
+            "Организация спортивных турниров, работа с федерациями и подрядчиками.",
+        )
+        self.assertGreater(result["dimension_scores"]["professional_fit"], 48)
+        self.assertTrue(result["candidate_evidence_ids"])
+        self.assertGreater(result["profile_scores"]["P1"], 48)
+
+    def test_aml_keyword_does_not_create_candidate_experience(self):
+        result = self.score(
+            "Специалист по комплаенсу",
+            "Обязателен опыт AML/KYC и санкционного комплаенса, проверка по OFAC.",
+        )
+        self.assertEqual(result["profile_scores"]["P3"], 0)
+        self.assertEqual(result["critical_requirements"][0]["status"], "unknown")
+        self.assertTrue(result["critical_warnings"])
+
+    def test_missing_salary_is_neutral_to_professional_fit(self):
+        description = "Организация спортивных турниров, работа с федерациями и подрядчиками."
+        without_salary = self.score("Руководитель спортивных проектов", description)
+        with_salary = self.score(
+            "Руководитель спортивных проектов", description,
+            salary_from=240000, salary_currency="RUB", salary_gross=False,
+        )
+        self.assertEqual(
+            without_salary["dimension_scores"]["professional_fit"],
+            with_salary["dimension_scores"]["professional_fit"],
+        )
+        self.assertEqual(without_salary["dimension_scores"]["finance"], 50)
+
+    def test_technical_degree_requirement_is_unknown_not_failed(self):
+        result = self.score(
+            "Руководитель инженерного отдела",
+            "Обязательно высшее техническое образование и опыт работы в проектировании.",
+        )
+        statuses = {item["code"]: item["status"] for item in result["critical_requirements"]}
+        self.assertEqual(statuses["engineering_education"], "unknown")
+        self.assertGreaterEqual(result["dimension_scores"]["critical_requirements"], 50)
+
+    def test_generic_corporate_events_do_not_create_sports_experience(self):
+        result = self.score(
+            "Event Manager",
+            "Организация корпоративных мероприятий, работа с площадками и подрядчиками.",
+        )
+        self.assertEqual(result["profile_scores"]["P1"], 0)
+
+    def test_version_and_regional_threshold_are_aligned(self):
+        self.assertEqual(self.config.scoring_version, "mvp-v0.1-evidence")
+        self.assertEqual(self.config.search.min_salary_regions_rf, 350000)
+        self.assertEqual(self.config.search.max_cards_per_run, 300)
+
+
+if __name__ == "__main__":
+    unittest.main()

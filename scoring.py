@@ -468,7 +468,7 @@ def _clamp_0_100(value: float) -> float:
     return round(max(0.0, min(100.0, value)), 1)
 
 
-def score_vacancy(
+def _legacy_score_vacancy(
     vacancy: dict[str, Any],
     config: Settings,
     stopwords: set[str] | None = None,
@@ -826,3 +826,209 @@ class VacancyScorer:
 
     def score_vacancy(self, vacancy: dict[str, Any]) -> dict[str, Any]:
         return score_vacancy(vacancy, self.config, self.stopwords)
+
+# Vacancy Hunter v0.1: evidence-based multidimensional scoring.
+# Legacy heuristics remain diagnostics only; they do not establish experience.
+import json
+from functools import lru_cache
+from pathlib import Path
+from application_assistant.selector import select_candidate_profile
+
+
+@lru_cache(maxsize=4)
+def _load_fact_registry(path: str) -> dict[str, Any]:
+    registry_path = Path(path)
+    if not registry_path.is_absolute():
+        registry_path = Path(__file__).resolve().parent / registry_path
+    if not registry_path.exists():
+        registry_path = Path(__file__).resolve().parent / "data" / "candidate_facts.json"
+    try:
+        data = json.loads(registry_path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {"facts": []}
+    except (OSError, json.JSONDecodeError):
+        return {"facts": []}
+
+
+def _dimension_score(value: float) -> float:
+    return _clamp_0_100(value)
+
+
+def _candidate_evidence_scores(selection: dict[str, Any]) -> dict[str, float]:
+    scores = {f"P{i}": 0.0 for i in range(1, 6)}
+    for fact in selection.get("selected_facts", []):
+        if fact.get("confidence") not in ("confirmed", "careful"):
+            continue
+        weight = float(fact.get("relevance_score") or 0)
+        if fact.get("confidence") == "careful":
+            weight *= 0.65
+        for profile in fact.get("profiles", []):
+            if profile in scores:
+                scores[profile] += weight
+    result = {code: _dimension_score(points * 2.2) for code, points in scores.items()}
+    result.update({str(index): result[f"P{index}"] for index in range(1, 6)})
+    return result
+
+
+def _industry_affinity(text: str, profile: str) -> tuple[float, str]:
+    if profile in ("P1", "P2") and _SPORT_CORE_RE.search(text):
+        return 100.0, "подтверждён спортивный отраслевой контекст"
+    if profile == "P3" and _DUE_DILIGENCE_RISK_RE.search(text):
+        return 90.0, "проверки контрагентов и оценка рисков"
+    if profile == "P4" and re.search(r"\b(партн[её]р|спонсор|b2b|корпоративн\w*\s+клиент)\w*", text, re.I):
+        return 85.0, "корпоративные клиенты и партнёрства"
+    if profile == "P5" and _MGMT_COORD_RE.search(text):
+        return 75.0, "операционная координация и проекты"
+    if not text.strip():
+        return 50.0, "отраслевой контекст неизвестен"
+    return 35.0, "целевой отраслевой якорь не обнаружен"
+
+
+def _critical_requirements(text, patterns, registry, has_description):
+    facts = list(registry.get("facts") or [])
+    fact_text = " ".join(
+        str(f.get("category") or "") + " " + str(f.get("fact") or "") + " "
+        + " ".join(str(tag) for tag in (f.get("relevance_tags") or []))
+        for f in facts if f.get("confidence") in ("confirmed", "careful")
+    ).lower()
+    statuses, warnings = [], []
+    if not has_description:
+        return 50.0, [{"code": "description", "status": "unknown"}], [
+            "Описание вакансии не загружено: критические требования неизвестны."
+        ]
+    for item in patterns:
+        pattern = str(item.get("pattern") or "")
+        if not pattern or not re.search(pattern, text, re.I):
+            continue
+        evidence_tags = [str(x) for x in item.get("evidence_tags", [])]
+        found = any(tag.lower() in fact_text for tag in evidence_tags)
+        status = "confirmed" if found else "unknown"
+        statuses.append({"code": str(item.get("code") or "critical_requirement"), "status": status})
+        if status == "unknown":
+            warnings.append(
+                f"Критическое требование «{item.get('label') or item.get('code')}»: "
+                "в реестре нет прямого подтверждения; нужна ручная проверка."
+            )
+    if not statuses:
+        return 100.0, [], []
+    confirmed = sum(1 for item in statuses if item["status"] == "confirmed")
+    return _dimension_score(50.0 + 50.0 * confirmed / len(statuses)), statuses, warnings
+
+
+def _finance_dimension(estimated_net, zone_code, config):
+    if estimated_net is None:
+        return 50.0, "зарплата неизвестна; профессиональная оценка не затрагивается"
+    threshold_key = {
+        "moscow_mo": "min_salary_moscow_mo",
+        "regions_rf": "min_salary_regions_rf",
+        "abroad_cis": "min_salary_cis",
+    }.get(zone_code, "min_salary_regions_rf")
+    threshold = float(config.search.get(threshold_key, 200000))
+    if threshold <= 0:
+        return 50.0, "финансовый ориентир не настроен"
+    return _dimension_score(estimated_net / threshold * 100), (
+        f"гарантированная нижняя оценка {int(estimated_net)} ₽ net при ориентире {int(threshold)} ₽"
+    )
+
+
+def _organization_dimension(work_format, employment, full_text):
+    score, notes = 75.0, []
+    if work_format:
+        notes.append(f"формат указан: {work_format}")
+    else:
+        notes.append("формат работы не указан")
+        score -= 5.0
+    if employment:
+        notes.append(f"тип занятости: {employment}")
+    else:
+        notes.append("тип занятости не указан")
+        score -= 5.0
+    if re.search(r"холодн\w*\s+звонк\w*|активн\w*\s+поиск\w*\s+клиент", full_text, re.I):
+        score -= 25.0
+        notes.append("предусмотрен холодный поиск клиентов — существенное несоответствие")
+    if re.search(r"ненормированн\w*\s+рабоч\w*\s+день|постоянн\w*\s+переработк", full_text, re.I):
+        score -= 10.0
+        notes.append("возможен риск постоянных переработок")
+    return _dimension_score(score), notes
+
+
+def score_vacancy(vacancy: dict[str, Any], config: Settings, stopwords: set[str] | None = None) -> dict[str, Any]:
+    legacy = _legacy_score_vacancy(vacancy, config, stopwords)
+    title = _strip_html(str(vacancy.get("title") or ""))
+    description = _strip_html(_get_description_raw(vacancy))
+    city = _extract_city_strict(vacancy)
+    full_text = f"{title} {city} {description}".strip()
+    has_description = bool(description)
+    zone_code = _detect_zone_code(city, str(vacancy.get("salary_currency") or ""))
+    estimated_net, _, _ = _estimate_net_salary_rub(vacancy, _zone_label(zone_code))
+
+    registry_path = str(config.paths.get("candidate_facts_path", "data/candidate_facts.json"))
+    registry = _load_fact_registry(registry_path)
+    selection = select_candidate_profile(
+        {"vacancy_id": str(vacancy.get("vacancy_id") or vacancy.get("id") or ""),
+         "title": title, "description": description},
+        registry, max_facts=100,
+    )
+    evidence_scores = _candidate_evidence_scores(selection)
+    best_profile = max((f"P{i}" for i in range(1, 6)),
+                       key=lambda code: (evidence_scores[code], -int(code[1:])))
+    professional = evidence_scores[best_profile]
+    industry, industry_note = _industry_affinity(full_text, best_profile)
+    critical, critical_statuses, critical_warnings = _critical_requirements(
+        full_text, list(getattr(config, "barrier_patterns", []) or []), registry, has_description
+    )
+    finance, finance_note = _finance_dimension(estimated_net, zone_code, config)
+    organization, organization_notes = _organization_dimension(
+        str(vacancy.get("work_format") or legacy.get("work_format") or ""),
+        str(vacancy.get("employment") or ""), full_text,
+    )
+    completeness = _dimension_score(
+        (40.0 if has_description else 0.0) + (10.0 if title else 0.0)
+        + (10.0 if city != "не указан" else 0.0) + (20.0 if estimated_net is not None else 0.0)
+        + (10.0 if vacancy.get("employment") else 0.0)
+        + (10.0 if vacancy.get("experience") else 0.0)
+    )
+    total = _dimension_score(
+        professional * 0.55 + industry * 0.15 + critical * 0.10
+        + finance * 0.08 + organization * 0.07 + completeness * 0.05
+    )
+    high_th = float(config.scoring.get("priority_high", 72))
+    med_th = float(config.scoring.get("priority_medium", 52))
+    priority = "high" if total >= high_th else "medium" if total >= med_th else "low"
+    profile_id = int(best_profile[1:])
+    profile_name = next(
+        (str(p.get("name") or p.get("title") or best_profile)
+         for p in config.profiles if str(p.get("code")) == best_profile), best_profile
+    )
+    evidence_ids = [
+        str(fact.get("id") or "") for fact in selection.get("selected_facts", [])
+        if best_profile in (fact.get("profiles") or [])
+    ]
+    dimensions = {
+        "professional_fit": professional, "industry_affinity": industry,
+        "critical_requirements": critical, "finance": finance,
+        "organizational_conditions": organization, "information_completeness": completeness,
+    }
+    reasons = [
+        f"профессиональное соответствие подтверждённым фактам: {professional:g}/100",
+        f"отраслевая близость: {industry:g}/100 ({industry_note})",
+        f"критические требования: {critical:g}/100",
+        f"финансы: {finance:g}/100 ({finance_note})",
+        f"организационные условия: {organization:g}/100 ({'; '.join(organization_notes)})",
+        f"полнота информации: {completeness:g}/100",
+        f"подтверждающие факты реестра: {', '.join(evidence_ids) if evidence_ids else 'нет прямых совпадений'}",
+        *critical_warnings, str(legacy.get("reasons") or ""),
+    ]
+    reason_text = "; ".join(reasons)
+    return {
+        **legacy, "scoring_version": config.scoring_version,
+        "best_profile_id": profile_id, "best_profile_name": profile_name,
+        "recommended_resume": profile_name, "recommended_resume_title": profile_name,
+        "best_score": professional, "score": total, "total_score": total, "priority": priority,
+        "profile_scores": evidence_scores, "legacy_profile_scores": legacy.get("profile_scores", {}),
+        "legacy_best_score": legacy.get("best_score", 0.0),
+        "dimension_scores": dimensions, "critical_requirements": critical_statuses,
+        "critical_warnings": critical_warnings, "candidate_evidence_ids": evidence_ids,
+        "selected_candidate_facts": selection.get("selected_facts", []),
+        "industry_affinity_reason": industry_note, "reasons": reason_text, "matched_keywords": reason_text,
+    }
+

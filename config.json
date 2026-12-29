@@ -1,11 +1,12 @@
 {
-  "scoring_version": "mvp-5resumes-v8.4",
+  "scoring_version": "mvp-v0.1-evidence",
   "paths": {
     "db_path": "data/vacancies_mvp.db",
     "excel_path": "output/vacancies_mvp.xlsx",
     "report_path": "output/report_mvp.md",
     "stopwords_path": "data/stopwords.txt",
-    "logs_dir": "logs"
+    "logs_dir": "logs",
+    "candidate_facts_path": "data/candidate_facts.json"
   },
   "search": {
     "area_id": "113",
@@ -17,7 +18,7 @@
     "connect_timeout": 4,
     "read_timeout": 10,
     "max_retries": 2,
-    "max_cards_per_run": 150,
+    "max_cards_per_run": 300,
     "min_salary_hard_floor": 150000,
     "min_salary_moscow_mo": 200000,
     "min_salary_regions_rf": 350000,
@@ -354,5 +355,40 @@
     "drafting": {
       "max_vacancies_per_run": 1
     }
-  }
+  },
+  "barrier_patterns": [
+    {
+      "code": "engineering_education",
+      "label": "обязательное техническое образование",
+      "pattern": "(обязательн\\w*|требу\\w*|необходим\\w*).{0,80}(техническ\\w*|инженерн\\w*).{0,40}(образован\\w*|диплом\\w*)",
+      "evidence_tags": [
+        "engineering_education"
+      ]
+    },
+    {
+      "code": "engineering_clearance",
+      "label": "обязательные инженерные допуски",
+      "pattern": "(групп\\w*\\s+по\\s+электробезопасност\\w*|допуск\\w*\\s+по\\s+электробезопасност\\w*|ростехнадзор|нрс\\s+строительств\\w*)",
+      "evidence_tags": [
+        "engineering_clearance"
+      ]
+    },
+    {
+      "code": "security_leadership",
+      "label": "опыт руководства службой безопасности",
+      "pattern": "(руководств\\w*|начальник\\w*|директор\\w*).{0,60}(служб\\w*\\s+безопасност\\w*|департамент\\w*\\s+безопасност\\w*)",
+      "evidence_tags": [
+        "security_management"
+      ]
+    },
+    {
+      "code": "aml_kyc_sanctions",
+      "label": "AML/KYC и санкционный комплаенс",
+      "pattern": "(aml|kyc|санкционн\\w*\\s+комплаенс|ofac|санкционн\\w*\\s+провер\\w*)",
+      "evidence_tags": [
+        "aml_kyc_experience",
+        "sanctions_compliance"
+      ]
+    }
+  ]
 }

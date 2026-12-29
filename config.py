@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 
-SCORING_VERSION: str = "mvp-5resumes-v8.1"
+SCORING_VERSION: str = "mvp-v0.1-evidence"
 
 
 class _AttrDict(dict[str, Any]):
@@ -49,7 +49,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "min_salary_hard_floor": 150000,
         "min_salary_net": 200000,
         "min_salary_moscow_mo": 200000,
-        "min_salary_regions_rf": 300000,
+        "min_salary_regions_rf": 350000,
         "min_salary_cis": 450000,
         "request_delay_min": 0.35,
         "request_delay_max": 0.85,
@@ -104,6 +104,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "global_title_penalties": [],
     "global_body_penalties": [],
     "profiles": {},
+    "barrier_patterns": [],
 }
 
 
@@ -118,6 +119,7 @@ class Settings:
     application_assistant: _AttrDict = field(default_factory=_AttrDict)
     global_title_penalties: list[tuple[str, float]] = field(default_factory=list)
     global_body_penalties: list[tuple[str, float]] = field(default_factory=list)
+    barrier_patterns: list[dict[str, Any]] = field(default_factory=list)
 
     @classmethod
     def load(cls, config_path: str | Path = "config.json") -> Settings:
@@ -222,6 +224,7 @@ def load_settings(config_path: str | Path = "config.json") -> Settings:
         application_assistant=_to_attr_dict(dict(raw.get("application_assistant", {}))),
         global_title_penalties=[tuple(x) for x in raw.get("global_title_penalties", [])],
         global_body_penalties=[tuple(x) for x in raw.get("global_body_penalties", [])],
+        barrier_patterns=list(raw.get("barrier_patterns", [])),
     )
 
 
