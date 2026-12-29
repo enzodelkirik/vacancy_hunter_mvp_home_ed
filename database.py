@@ -3,9 +3,10 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 
 VALID_STATUSES = {"new", "applied", "rejected", "skip", "hold"}
@@ -28,8 +29,18 @@ class VacancyDatabase:
         conn.row_factory = sqlite3.Row
         return conn
 
+    @contextmanager
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        """Commit/rollback transaction and always close the SQLite handle."""
+        conn = self._connect()
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
     def _init_schema(self) -> None:
-        with self._connect() as conn:
+        with self._connection() as conn:
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS vacancies (
@@ -61,7 +72,12 @@ class VacancyDatabase:
                     status TEXT DEFAULT 'new',
                     date_found TEXT DEFAULT '',
                     date_reviewed TEXT DEFAULT '',
-                    updated_at TEXT DEFAULT ''
+                    updated_at TEXT DEFAULT '',
+                    dimension_scores TEXT DEFAULT '{}',
+                    critical_requirements TEXT DEFAULT '[]',
+                    critical_warnings TEXT DEFAULT '[]',
+                    candidate_evidence_ids TEXT DEFAULT '[]',
+                    selected_candidate_facts TEXT DEFAULT '[]'
                 )
                 """
             )
@@ -79,6 +95,32 @@ class VacancyDatabase:
             )
             conn.execute("CREATE INDEX IF NOT EXISTS idx_vacancies_score ON vacancies(total_score DESC)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_vacancies_status ON vacancies(status)")
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS vacancy_queue (
+                    vacancy_id TEXT PRIMARY KEY,
+                    payload_json TEXT NOT NULL,
+                    priority_score REAL DEFAULT 0,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    first_seen_at TEXT NOT NULL,
+                    last_seen_at TEXT NOT NULL,
+                    last_attempt_at TEXT DEFAULT '',
+                    loaded_at TEXT DEFAULT '',
+                    last_error TEXT DEFAULT ''
+                )
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_vacancy_queue_pending ON vacancy_queue(status, priority_score DESC, first_seen_at)")
+            existing_columns = {str(row["name"]) for row in conn.execute("PRAGMA table_info(vacancies)").fetchall()}
+            migrations = {
+                "dimension_scores": "TEXT DEFAULT '{}'",
+                "critical_requirements": "TEXT DEFAULT '[]'",
+                "critical_warnings": "TEXT DEFAULT '[]'",
+                "candidate_evidence_ids": "TEXT DEFAULT '[]'",
+                "selected_candidate_facts": "TEXT DEFAULT '[]'",
+            }
+            for column, sql_type in migrations.items():
+                if column not in existing_columns:
+                    conn.execute(f"ALTER TABLE vacancies ADD COLUMN {column} {sql_type}")
 
     @staticmethod
     def _now_iso() -> str:
@@ -90,7 +132,7 @@ class VacancyDatabase:
         return st if st in VALID_STATUSES else "new"
 
     def get_existing_ids_with_details(self) -> set[str]:
-        with self._connect() as conn:
+        with self._connection() as conn:
             rows = conn.execute(
                 "SELECT vacancy_id FROM vacancies WHERE raw_text != '' OR details_loaded = 1"
             ).fetchall()
@@ -98,7 +140,7 @@ class VacancyDatabase:
 
     def get_reviewed_company_title_map(self) -> dict[str, str]:
         mapping: dict[str, str] = {}
-        with self._connect() as conn:
+        with self._connection() as conn:
             rows = conn.execute(
                 "SELECT company, title, status FROM vacancies WHERE COALESCE(status, 'new') != 'new'"
             ).fetchall()
@@ -120,7 +162,7 @@ class VacancyDatabase:
         norm = self._normalize_status(status)
         now = self._now_iso()
         reviewed = now if norm != "new" else ""
-        with self._connect() as conn:
+        with self._connection() as conn:
             row = conn.execute(
                 "SELECT vacancy_id, company, title FROM vacancies WHERE vacancy_id = ?",
                 (str(vacancy_id),),
@@ -166,6 +208,16 @@ class VacancyDatabase:
         if not isinstance(profile_scores, str):
             profile_scores = json.dumps(profile_scores, ensure_ascii=False)
 
+        dimension_scores = item.get("dimension_scores", {})
+        critical_requirements = item.get("critical_requirements", [])
+        critical_warnings = item.get("critical_warnings", [])
+        candidate_evidence_ids = item.get("candidate_evidence_ids", [])
+        selected_candidate_facts = item.get("selected_candidate_facts", [])
+        serialized_dimensions = dimension_scores if isinstance(dimension_scores, str) else json.dumps(dimension_scores, ensure_ascii=False)
+        serialized_critical = critical_requirements if isinstance(critical_requirements, str) else json.dumps(critical_requirements, ensure_ascii=False)
+        serialized_warnings = critical_warnings if isinstance(critical_warnings, str) else json.dumps(critical_warnings, ensure_ascii=False)
+        serialized_evidence = candidate_evidence_ids if isinstance(candidate_evidence_ids, str) else json.dumps(candidate_evidence_ids, ensure_ascii=False)
+        serialized_facts = selected_candidate_facts if isinstance(selected_candidate_facts, str) else json.dumps(selected_candidate_facts, ensure_ascii=False)
         raw_text = str(item.get("raw_text") or "")
         details_loaded = 1 if raw_text.strip() else int(item.get("details_loaded") or 0)
         total_score = float(item.get("total_score", item.get("score", 0.0)) or 0.0)
@@ -176,7 +228,7 @@ class VacancyDatabase:
         title_str = str(item.get("title") or "")
         ct_key = normalize_company_title_key(company_str, title_str)
 
-        with self._connect() as conn:
+        with self._connection() as conn:
             existing = conn.execute(
                 "SELECT status, date_found, date_reviewed FROM vacancies WHERE vacancy_id = ?",
                 (vid,),
@@ -216,9 +268,12 @@ class VacancyDatabase:
                     schedule, published_at, url, source_queries, raw_text,
                     details_loaded, total_score, priority, recommended_resume,
                     recommended_resume_title, profile_scores, matched_keywords,
-                    stopwords, scoring_version, status, date_found, date_reviewed, updated_at
+                    stopwords, scoring_version, status, date_found, date_reviewed, updated_at,
+                    dimension_scores, critical_requirements, critical_warnings,
+                    candidate_evidence_ids, selected_candidate_facts
                 ) VALUES (
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?
                 )
                 ON CONFLICT(vacancy_id) DO UPDATE SET
                     title = excluded.title,
@@ -247,7 +302,12 @@ class VacancyDatabase:
                     scoring_version = excluded.scoring_version,
                     status = excluded.status,
                     date_reviewed = excluded.date_reviewed,
-                    updated_at = excluded.updated_at
+                    updated_at = excluded.updated_at,
+                    dimension_scores = excluded.dimension_scores,
+                    critical_requirements = excluded.critical_requirements,
+                    critical_warnings = excluded.critical_warnings,
+                    candidate_evidence_ids = excluded.candidate_evidence_ids,
+                    selected_candidate_facts = excluded.selected_candidate_facts
                 """,
                 (
                     vid,
@@ -279,6 +339,11 @@ class VacancyDatabase:
                     date_found,
                     date_reviewed,
                     now,
+                    serialized_dimensions,
+                    serialized_critical,
+                    serialized_warnings,
+                    serialized_evidence,
+                    serialized_facts,
                 ),
             )
 
@@ -287,9 +352,14 @@ class VacancyDatabase:
         profile_scores = score_data.get("profile_scores", {})
         if not isinstance(profile_scores, str):
             profile_scores = json.dumps(profile_scores, ensure_ascii=False)
+        serialized_dimensions = json.dumps(score_data.get("dimension_scores", {}), ensure_ascii=False)
+        serialized_critical = json.dumps(score_data.get("critical_requirements", []), ensure_ascii=False)
+        serialized_warnings = json.dumps(score_data.get("critical_warnings", []), ensure_ascii=False)
+        serialized_evidence = json.dumps(score_data.get("candidate_evidence_ids", []), ensure_ascii=False)
+        serialized_facts = json.dumps(score_data.get("selected_candidate_facts", []), ensure_ascii=False)
         total_score = float(score_data.get("total_score", score_data.get("score", 0.0)) or 0.0)
 
-        with self._connect() as conn:
+        with self._connection() as conn:
             conn.execute(
                 """
                 UPDATE vacancies
@@ -300,7 +370,12 @@ class VacancyDatabase:
                     profile_scores = ?,
                     matched_keywords = ?,
                     scoring_version = ?,
-                    updated_at = ?
+                    updated_at = ?,
+                    dimension_scores = ?,
+                    critical_requirements = ?,
+                    critical_warnings = ?,
+                    candidate_evidence_ids = ?,
+                    selected_candidate_facts = ?
                 WHERE vacancy_id = ?
                 """,
                 (
@@ -312,6 +387,11 @@ class VacancyDatabase:
                     str(score_data.get("matched_keywords") or score_data.get("reasons") or ""),
                     str(score_data.get("scoring_version") or ""),
                     now,
+                    serialized_dimensions,
+                    serialized_critical,
+                    serialized_warnings,
+                    serialized_evidence,
+                    serialized_facts,
                     str(vacancy_id),
                 ),
             )
@@ -321,6 +401,69 @@ class VacancyDatabase:
         if not include_handled:
             query += " WHERE COALESCE(status, 'new') NOT IN ('applied', 'rejected', 'skip', 'hold')"
         query += " ORDER BY total_score DESC"
-        with self._connect() as conn:
+        with self._connection() as conn:
             rows = conn.execute(query).fetchall()
         return [dict(r) for r in rows]
+    def enqueue_candidates(self, items: list[dict[str, Any]]) -> int:
+        """Persist every discovered candidate before applying the detail-loading limit."""
+        now = self._now_iso()
+        inserted = 0
+        with self._connection() as conn:
+            for item in items:
+                vacancy_id = str(item.get("vacancy_id") or "").strip()
+                if not vacancy_id:
+                    continue
+                payload = dict(item)
+                priority_score = float(payload.pop("_queue_score", 0.0) or 0.0)
+                payload_json = json.dumps(payload, ensure_ascii=False)
+                conn.execute("""
+                    INSERT INTO vacancy_queue (vacancy_id, payload_json, priority_score, status, attempts, first_seen_at, last_seen_at)
+                    VALUES (?, ?, ?, 'pending', 0, ?, ?)
+                    ON CONFLICT(vacancy_id) DO UPDATE SET
+                        payload_json = excluded.payload_json,
+                        priority_score = MAX(vacancy_queue.priority_score, excluded.priority_score),
+                        status = CASE WHEN vacancy_queue.status = 'loaded' THEN 'loaded' ELSE 'pending' END,
+                        last_seen_at = excluded.last_seen_at
+                """, (vacancy_id, payload_json, priority_score, now, now))
+                inserted += 1
+        return inserted
+
+    def get_pending_queue(self, limit: int | None = None) -> list[dict[str, Any]]:
+        query = "SELECT payload_json FROM vacancy_queue WHERE status = 'pending' ORDER BY priority_score DESC, first_seen_at ASC, vacancy_id ASC"
+        params: tuple[Any, ...] = ()
+        if limit is not None and int(limit) > 0:
+            query += " LIMIT ?"
+            params = (int(limit),)
+        with self._connection() as conn:
+            rows = conn.execute(query, params).fetchall()
+        result: list[dict[str, Any]] = []
+        for row in rows:
+            try:
+                payload = json.loads(str(row["payload_json"]))
+            except (TypeError, json.JSONDecodeError):
+                continue
+            if isinstance(payload, dict):
+                result.append(payload)
+        return result
+
+    def mark_queue_loaded(self, vacancy_id: str) -> None:
+        now = self._now_iso()
+        with self._connection() as conn:
+            conn.execute("""UPDATE vacancy_queue SET status = 'loaded', attempts = attempts + 1,
+                last_attempt_at = ?, loaded_at = ?, last_error = '' WHERE vacancy_id = ?""",
+                (now, now, str(vacancy_id)))
+
+    def mark_queue_failed(self, vacancy_id: str, error: str) -> None:
+        now = self._now_iso()
+        with self._connection() as conn:
+            conn.execute("""UPDATE vacancy_queue SET status = 'pending', attempts = attempts + 1,
+                last_attempt_at = ?, last_error = ? WHERE vacancy_id = ?""",
+                (now, str(error or "")[:1000], str(vacancy_id)))
+
+    def get_queue_stats(self) -> dict[str, int]:
+        with self._connection() as conn:
+            rows = conn.execute("SELECT status, COUNT(*) AS count FROM vacancy_queue GROUP BY status").fetchall()
+        stats = {"pending": 0, "loaded": 0}
+        for row in rows:
+            stats[str(row["status"])] = int(row["count"])
+        return stats

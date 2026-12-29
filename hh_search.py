@@ -4,7 +4,7 @@ import logging
 import random
 import re
 import time
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urljoin, urlparse
 
 import requests
@@ -524,7 +524,7 @@ class HHSearcher:
         clean_url = self._normalize_hh_host(vacancy["url"])
         response = self._request(clean_url)
         details = self._parse_vacancy_page(response.text)
-        merged = {**vacancy, "url": clean_url}
+        merged = {**vacancy, "url": clean_url, "details_loaded": 1}
         for key, val in details.items():
             if val not in ("", None):
                 merged[key] = val
@@ -635,7 +635,11 @@ class HHSearcher:
         return deduped, merged_count
 
     def search_all_with_stats(
-        self, skip_ids: set[str] | None = None
+        self,
+        skip_ids: set[str] | None = None,
+        queued_candidates: list[dict[str, Any]] | None = None,
+        on_discovered: Callable[[list[dict[str, Any]]], Any] | None = None,
+        ranker: Callable[[dict[str, Any]], Any] | None = None,
     ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         skip_ids = skip_ids or set()
         queries = self.collect_queries()
@@ -670,6 +674,13 @@ class HHSearcher:
             if query_index < len(queries) - 1:
                 self._sleep()
 
+        # Rehydrate deferred candidates from the persistent queue, even when
+        # they no longer appear in the current HH result pages.
+        for queued in queued_candidates or []:
+            queued_id = str(queued.get("vacancy_id") or "")
+            if queued_id and queued_id not in vacancies_by_id:
+                vacancies_by_id[queued_id] = dict(queued)
+
         raw_unique = list(vacancies_by_id.values())
         vacancies, merged_count = self._deduplicate_vacancies(raw_unique)
         self._last_dedup_merged = merged_count
@@ -686,15 +697,38 @@ class HHSearcher:
 
         to_load = [v for v in vacancies if v["vacancy_id"] not in skip_ids]
         skipped_count = len(vacancies) - len(to_load)
+        if ranker is not None:
+            def _rank(item: dict[str, Any]) -> float:
+                try:
+                    ranked = ranker(item)
+                    if isinstance(ranked, dict):
+                        ranked = ranked.get("total_score", ranked.get("score", 0.0))
+                    value = float(ranked or 0.0)
+                    item["_queue_score"] = value
+                    return value
+                except Exception:
+                    logging.exception("Не удалось предварительно оценить вакансию %s", item.get("vacancy_id"))
+                    item["_queue_score"] = 0.0
+                    return 0.0
+            to_load.sort(
+                key=lambda item: (_rank(item), len(item.get("source_queries") or [])),
+                reverse=True,
+            )
+        # Persist every discovered card after provisional ranking and before
+        # applying the detail-loading limit or making detail requests.
+        if on_discovered is not None:
+            on_discovered(vacancies)
         if skipped_count:
             logging.info("Пропущено уже загруженных ранее вакансий: %s", skipped_count)
 
         max_cards_per_run = int(self.settings.search.get("max_cards_per_run", 150))
         deferred_count = 0
+        deferred_vacancies: list[dict[str, Any]] = []
         if max_cards_per_run > 0 and len(to_load) > max_cards_per_run:
             deferred_count = len(to_load) - max_cards_per_run
+            deferred_vacancies = to_load[max_cards_per_run:]
             logging.warning(
-                "Лимит карточек за прогон: %s. Отложено до следующего запуска: %s",
+                "Лимит карточек за прогон: %s. Отложено в постоянную очередь: %s",
                 max_cards_per_run,
                 deferred_count,
             )
@@ -741,6 +775,8 @@ class HHSearcher:
             "early_stops": self._last_early_stops,
             "skipped_existing": skipped_count,
             "deferred_count": deferred_count,
+            "deferred_vacancies": deferred_vacancies,
+            "queued_candidates_count": len(queued_candidates or []),
             "max_cards_per_run": max_cards_per_run,
             "loaded_count": len(loaded_vacancies),
             "detail_failed_count": len(detail_failures),

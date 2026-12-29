@@ -165,8 +165,18 @@ def run_search(settings: Settings, log_path: Path, run_id: str | None = None) ->
     reporter = ReportGenerator(settings)
 
     existing_ids = db.get_existing_ids_with_details()
+    pending_candidates = db.get_pending_queue()
     t_search_start = time.monotonic()
-    found_vacancies, search_stats = searcher.search_all_with_stats(skip_ids=existing_ids)
+    found_vacancies, search_stats = searcher.search_all_with_stats(
+        skip_ids=existing_ids,
+        queued_candidates=pending_candidates,
+        on_discovered=db.enqueue_candidates,
+        ranker=lambda item: (
+            float((preview := scorer.score(item)).get("dimension_scores", {}).get("professional_fit", 0.0)) * 0.65
+            + float(preview.get("dimension_scores", {}).get("industry_affinity", 0.0)) * 0.25
+            + float(preview.get("dimension_scores", {}).get("critical_requirements", 50.0)) * 0.10
+        ),
+    )
     search_elapsed = time.monotonic() - t_search_start
 
     query_count = int(search_stats.get("query_count", 0) or 0)
@@ -195,10 +205,23 @@ def run_search(settings: Settings, log_path: Path, run_id: str | None = None) ->
         score_data = scorer.score(vacancy)
         merged = {**vacancy, **score_data}
         db.upsert_vacancy(merged)
+        if int(vacancy.get("details_loaded") or 0) == 1 or str(vacancy.get("raw_text") or "").strip():
+            db.mark_queue_loaded(str(vacancy.get("vacancy_id") or ""))
+        else:
+            db.mark_queue_failed(
+                str(vacancy.get("vacancy_id") or ""),
+                "Описание не удалось загрузить; вакансия оставлена в очереди для повторной попытки.",
+            )
         batch_scored.append(merged)
         saved_count += 1
 
     logging.info("Сохранено/обновлено вакансий в БД: %s", saved_count)
+    queue_stats = db.get_queue_stats()
+    logging.info(
+        "Постоянная очередь описаний: ожидают=%s | загружено=%s",
+        queue_stats.get("pending", 0),
+        queue_stats.get("loaded", 0),
+    )
 
     all_vacancies = db.get_all_vacancies()
     excel_path, report_path = _report_paths(settings, run_id)
