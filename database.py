@@ -421,7 +421,7 @@ class VacancyDatabase:
                     VALUES (?, ?, ?, 'pending', 0, ?, ?)
                     ON CONFLICT(vacancy_id) DO UPDATE SET
                         payload_json = excluded.payload_json,
-                        priority_score = MAX(vacancy_queue.priority_score, excluded.priority_score),
+                        priority_score = excluded.priority_score,
                         status = CASE WHEN vacancy_queue.status = 'loaded' THEN 'loaded' ELSE 'pending' END,
                         last_seen_at = excluded.last_seen_at
                 """, (vacancy_id, payload_json, priority_score, now, now))

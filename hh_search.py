@@ -717,7 +717,11 @@ class HHSearcher:
         # Persist every discovered card after provisional ranking and before
         # applying the detail-loading limit or making detail requests.
         if on_discovered is not None:
-            on_discovered(vacancies)
+            undiscovered = [
+                item for item in vacancies
+                if str(item.get("vacancy_id") or "") not in skip_ids
+            ]
+            on_discovered(undiscovered)
         if skipped_count:
             logging.info("Пропущено уже загруженных ранее вакансий: %s", skipped_count)
 

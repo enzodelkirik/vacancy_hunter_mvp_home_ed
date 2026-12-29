@@ -117,6 +117,19 @@ class PersistentQueueTests(unittest.TestCase):
         self.assertEqual(stats["queued_candidates_count"], 1)
         self.assertEqual(stats["deferred_count"], 0)
 
+    def test_already_loaded_ids_are_not_reinserted_into_the_queue(self):
+        settings = Settings.load(self.root / "missing-config.json")
+        searcher = HHSearcher(settings)
+        searcher.collect_queries = lambda: ["тест"]
+        searcher.search_query = lambda query: [card("601"), card("602")]
+        searcher._sleep = lambda: None
+        discovered = []
+        searcher.search_all_with_stats(
+            skip_ids={"601"},
+            on_discovered=lambda items: discovered.extend(items),
+        )
+        self.assertEqual([item["vacancy_id"] for item in discovered], ["602"])
+
 
 if __name__ == "__main__":
     unittest.main()
