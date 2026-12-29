@@ -45,6 +45,32 @@ class MultidimensionalScoringTests(unittest.TestCase):
         self.assertEqual(result["critical_requirements"][0]["status"], "unknown")
         self.assertTrue(result["critical_warnings"])
 
+    def test_unknown_aml_requirement_blocks_high_priority_despite_strong_general_match(self):
+        result = self.score(
+            "Руководитель направления проверки контрагентов",
+            (
+                "Проверка контрагентов, due diligence, оценка рисков и подготовка "
+                "аналитических заключений. Обязателен практический опыт AML/KYC."
+            ),
+            salary_from=250000, salary_currency="RUB", salary_gross=False,
+            employment="Полная занятость", experience="От 3 до 6 лет",
+        )
+        self.assertEqual(result["critical_requirements"][0]["status"], "unknown")
+        self.assertTrue(result["priority_gate_applied"])
+        self.assertGreaterEqual(result["uncapped_total_score"], 72.0)
+        self.assertLess(result["total_score"], 72.0)
+        self.assertNotEqual(result["priority"], "high")
+        self.assertTrue(any("Высокий приоритет ограничен" in x for x in result["critical_warnings"]))
+
+    def test_missing_description_is_not_treated_as_unknown_specialist_qualification(self):
+        result = self.score(
+            "Руководитель проектов",
+            "",
+            salary_from=250000, salary_currency="RUB", salary_gross=False,
+            employment="Полная занятость",
+        )
+        self.assertFalse(result["priority_gate_applied"])
+
     def test_missing_salary_is_neutral_to_professional_fit(self):
         description = "Организация спортивных турниров, работа с федерациями и подрядчиками."
         without_salary = self.score("Руководитель спортивных проектов", description)
