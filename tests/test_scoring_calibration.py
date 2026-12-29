@@ -313,3 +313,21 @@ class SportsDomainAnchorTests(unittest.TestCase):
         )
         self.assertEqual(score, 100.0)
         self.assertEqual(note, "подтверждён спортивный отраслевой контекст")
+
+
+    def test_federation_in_legal_or_country_name_is_not_a_sports_anchor(self):
+        for text in (
+            "Взаимодействие с Российской Федерацией и соблюдение федерального законодательства.",
+            "Соцпакет: спортивные клубы: футбол, волейбол, бег, шахматы, киберспорт.",
+        ):
+            with self.subTest(text=text):
+                score, note = _industry_affinity(text, "P1")
+                self.assertEqual(score, 35.0)
+                self.assertEqual(note, "целевой отраслевой якорь не обнаружен")
+
+    def test_explicit_sports_federation_remains_an_industry_anchor(self):
+        score, note = _industry_affinity(
+            "Менеджер спортивной федерации футбола.", "P1"
+        )
+        self.assertEqual(score, 100.0)
+        self.assertEqual(note, "подтверждён спортивный отраслевой контекст")
