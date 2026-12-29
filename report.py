@@ -217,6 +217,7 @@ class ReportGenerator:
         vacancies: list[dict[str, Any]],
         output_path: str | Path | None = None,
         application_drafts: dict[str, dict[str, Any]] | None = None,
+        queue_items: list[dict[str, Any]] | None = None,
     ) -> Path:
         excel_default = _cfg_str(self.settings.paths, "excel_path", "output/vacancies_mvp.xlsx")
         target = Path(output_path or excel_default)
@@ -236,6 +237,10 @@ class ReportGenerator:
             "P1: Спорт — проекты", "P2: Спорт — объекты", "P3: Безопасность", "P4: Партнёрства",
             "P5: Операционка", "Совпадение навыков", "Обязанности (выдержка)",
             "Требования (выдержка)", "Причины / маркеры", "Ссылка", "Открыть вакансию", "ID",
+            "Проф. соответствие", "Отраслевая близость", "Критические требования",
+            "Финансы", "Орг. условия", "Полнота информации",
+            "Подтверждающие факты", "Статусы критических требований",
+            "Критические предупреждения", "Пояснение оценки",
         ]
 
         def profile_map(item: dict[str, Any]) -> dict[str, float]:
@@ -261,6 +266,42 @@ class ReportGenerator:
             except (TypeError, ValueError):
                 return None
 
+        def json_value(item: dict[str, Any], key: str, default: Any) -> Any:
+            value = item.get(key, default)
+            if isinstance(value, str):
+                try:
+                    value = json.loads(value)
+                except (TypeError, ValueError):
+                    return default
+            return value if isinstance(value, type(default)) else default
+
+        dimension_keys = [
+            "professional_fit", "industry_affinity", "critical_requirements",
+            "finance", "organizational_conditions", "information_completeness",
+        ]
+
+        def dimension_map(item: dict[str, Any]) -> dict[str, float]:
+            raw = json_value(item, "dimension_scores", {})
+            result = {}
+            for key in dimension_keys:
+                try:
+                    result[key] = round(float(raw.get(key, 0.0) or 0.0), 1)
+                except (TypeError, ValueError):
+                    result[key] = 0.0
+            return result
+
+        def critical_unknown(item: dict[str, Any]) -> bool:
+            statuses = json_value(item, "critical_requirements", [])
+            warnings = json_value(item, "critical_warnings", [])
+            if not str(item.get("raw_text") or "").strip():
+                return True
+            if warnings:
+                return True
+            return any(
+                str(entry.get("status") or "").lower() in {"unknown", "неизвестно", "not_confirmed"}
+                for entry in statuses if isinstance(entry, dict)
+            )
+
         def make_row(item: dict[str, Any]) -> list[Any]:
             vid = _strip_text(item.get("vacancy_id") or "")
             url = _clean_url(item.get("url") or "", vid)
@@ -284,6 +325,14 @@ class ReportGenerator:
                 _strip_text(item.get("duties_snippet") or ""), _strip_text(item.get("reqs_snippet") or ""),
                 _strip_text(item.get("reasons") or item.get("matched_keywords") or ""),
                 url, "Открыть" if url else "", vid,
+                *[dimension_map(item)[key] for key in dimension_keys],
+                "; ".join(str(x) for x in json_value(item, "candidate_evidence_ids", [])),
+                "; ".join(
+                    f"{x.get('code', '')}: {x.get('status', '')}"
+                    for x in json_value(item, "critical_requirements", []) if isinstance(x, dict)
+                ),
+                "\n".join(str(x) for x in json_value(item, "critical_warnings", [])),
+                _strip_text(item.get("reasons") or item.get("matched_keywords") or ""),
             ]
 
         wb = Workbook()
@@ -321,10 +370,96 @@ class ReportGenerator:
                 ws.append(make_row(item))
             return ws
 
-        ws_priority = add_data_sheet("Приоритет", priority)
+        high_threshold = _cfg_float(self.settings.scoring, "priority_high", 72.0)
+        medium_threshold = _cfg_float(self.settings.scoring, "priority_medium", 52.0)
+        needs_review = [v for v in active if critical_unknown(v)]
+        review_ids = {str(v.get("vacancy_id") or "") for v in needs_review}
+        high_items = [
+            v for v in active
+            if _score_val(v) >= high_threshold and str(v.get("vacancy_id") or "") not in review_ids
+        ]
+        look_items = [
+            v for v in active
+            if medium_threshold <= _score_val(v) < high_threshold
+            and str(v.get("vacancy_id") or "") not in review_ids
+        ]
+        low_items = [
+            v for v in active
+            if _score_val(v) < medium_threshold and str(v.get("vacancy_id") or "") not in review_ids
+        ]
+
+        ws_priority = add_data_sheet("Высокий приоритет", high_items)
+        ws_look = add_data_sheet("Стоит посмотреть", look_items)
+        ws_review = add_data_sheet("Нужна проверка", needs_review)
+        ws_low = add_data_sheet("Низкая вероятность", low_items)
         ws_all = add_data_sheet("Все вакансии", sorted(enriched, key=_score_val, reverse=True))
-        ws_profiles = add_data_sheet("По профилям", sorted(enriched, key=_score_val, reverse=True))
-        ws_handled = add_data_sheet("Обработанные", handled)
+
+        queue_sheet = wb.create_sheet("Очередь загрузки")
+        queue_headers = [
+            "Статус очереди", "Предварительный балл", "Вакансия", "Компания", "Город",
+            "Зарплата", "ID", "Попыток", "Впервые обнаружена", "Последнее обнаружение",
+            "Последняя попытка", "Описание загружено", "Последняя ошибка", "Ссылка",
+        ]
+        queue_sheet.append(queue_headers)
+        for item in (queue_items or []):
+            queue_id = _strip_text(item.get("vacancy_id") or "")
+            queue_url = _clean_url(item.get("url") or "", queue_id)
+            queue_sheet.append([
+                _strip_text(item.get("queue_status") or ""),
+                round(float(item.get("priority_score") or 0.0), 2),
+                _strip_text(item.get("title") or ""),
+                _strip_text(item.get("company") or ""),
+                _clean_area(_strip_text(item.get("city") or item.get("area") or "")),
+                _strip_text(item.get("salary") or ""),
+                queue_id,
+                int(item.get("attempts") or 0),
+                _strip_text(item.get("first_seen_at") or ""),
+                _strip_text(item.get("last_seen_at") or ""),
+                _strip_text(item.get("last_attempt_at") or ""),
+                _strip_text(item.get("loaded_at") or ""),
+                _strip_text(item.get("last_error") or ""),
+                queue_url,
+            ])
+
+        history_sheet = wb.create_sheet("История запусков")
+        history_sheet.append([
+            "Дата / время", "Команда", "RUN_ID", "Статус", "Время выполнения",
+            "Найдено вакансий", "Прошло порог", "Ошибки запросов", "Лог",
+        ])
+        logs_dir = Path(str(self.settings.paths.get("logs_dir", "logs")))
+        if logs_dir.exists():
+            history_rows = []
+            for log_file in logs_dir.glob("*.log"):
+                try:
+                    log_text = log_file.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                run_matches = re.findall(
+                    r"RUN_ID=([^ |]+)\s*\|\s*COMMAND=([^ |]+)\s*\|\s*STATUS=([^ |\n]+)",
+                    log_text,
+                )
+                if not run_matches:
+                    continue
+                run_id, command, run_status = run_matches[-1]
+                first_line = next((line for line in log_text.splitlines() if re.match(r"\d{4}-\d{2}-\d{2} ", line)), "")
+                timestamp = first_line[:19] if first_line else ""
+                elapsed_match = re.search(r"Время: всего ([0-9.]+ сек)", log_text)
+                score_match = re.search(r"Скоринг: всего=(\d+).*?прошло порог >=[0-9.]+: (\d+)", log_text)
+                query_match = re.search(r"Поисковые запросы: всего=(\d+) \| с ошибками=(\d+)", log_text)
+                history_rows.append([
+                    timestamp, command, run_id, run_status,
+                    elapsed_match.group(1) if elapsed_match else "",
+                    score_match.group(1) if score_match else "",
+                    score_match.group(2) if score_match else "",
+                    query_match.group(2) if query_match else "",
+                    str(log_file),
+                ])
+            history_rows.sort(key=lambda row: row[0], reverse=True)
+            for row in history_rows:
+                history_sheet.append(row)
+
+        ws_profiles = None
+        ws_handled = None
         quality = wb.create_sheet("Контроль качества")
         quality_headers = ["Проблема / маркер", "Вакансия", "Компания", "Баллы", "Статус", "Дата публикации", "Ссылка", "ID"]
         quality.append(quality_headers)
@@ -400,7 +535,7 @@ class ReportGenerator:
             for row in ws.iter_rows(min_row=2):
                 for cell in row:
                     cell.alignment = Alignment(vertical="top", wrap_text=True)
-                if ws.title in {"Приоритет", "Все вакансии", "По профилям", "Обработанные"}:
+                if ws.title in {"Высокий приоритет", "Стоит посмотреть", "Нужна проверка", "Низкая вероятность", "Все вакансии"}:
                     row[1].fill = priority_fills.get(str(row[1].value).lower(), PatternFill(fill_type=None))
                     url = str(row[25].value or "").strip()
                     if url.startswith(("https://", "http://")):
@@ -408,6 +543,13 @@ class ReportGenerator:
                         row[3].font = link_font
                         row[26].hyperlink = url
                         row[26].font = link_font
+                elif ws.title == "Очередь загрузки":
+                    url = str(row[13].value or "").strip()
+                    if url.startswith(("https://", "http://")):
+                        row[13].hyperlink = url
+                        row[13].font = link_font
+                elif ws.title == "История запусков":
+                    pass
                 elif ws.title == "Контроль качества":
                     url = str(row[6].value or "").strip()
                     if url.startswith(("https://", "http://")):
@@ -427,9 +569,19 @@ class ReportGenerator:
             "Q": 15, "R": 15, "S": 15, "T": 15, "U": 15, "V": 36, "W": 48, "X": 48,
             "Y": 60, "Z": 40, "AA": 16, "AB": 14,
         }
-        for ws in (ws_priority, ws_all, ws_profiles, ws_handled):
+        for ws in (ws_priority, ws_look, ws_review, ws_low, ws_all):
             for col, width in widths.items():
                 ws.column_dimensions[col].width = width
+        for col, width in {
+            "A": 18, "B": 16, "C": 38, "D": 26, "E": 20, "F": 24, "G": 16,
+            "H": 12, "I": 24, "J": 24, "K": 24, "L": 24, "M": 64, "N": 42,
+        }.items():
+            queue_sheet.column_dimensions[col].width = width
+        for col, width in {
+            "A": 22, "B": 14, "C": 24, "D": 16, "E": 18, "F": 16, "G": 14,
+            "H": 14, "I": 56,
+        }.items():
+            history_sheet.column_dimensions[col].width = width
         for col, width in {
             "A": 10, "B": 38, "C": 26, "D": 42, "E": 38, "F": 42,
             "G": 58, "H": 72, "I": 64, "J": 34, "K": 20,
