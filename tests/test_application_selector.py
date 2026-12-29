@@ -130,3 +130,48 @@ class SportsSelectorDomainGuardTests(unittest.TestCase):
             _registry(),
         )
         self.assertEqual(result["primary_profile"], "P1")
+
+
+    def test_corporate_sports_benefit_list_does_not_activate_sports_context(self):
+        result = select_candidate_profile(
+            {
+                "title": "Комплектовщик",
+                "description": (
+                    "Социальный пакет. Спортивные клубы: футбол, волейбол, бег, "
+                    "шахматы, киберспорт. Оформление по ТК РФ."
+                ),
+            },
+            _registry(),
+        )
+        self.assertFalse(result["has_sport_context"])
+        self.assertEqual(result["domain"], "general")
+        self.assertNotIn("sports_events", result["vacancy_topics"])
+        self.assertFalse(any(fact["id"].startswith("SPORT_") for fact in result["selected_facts"]))
+
+    def test_russian_federation_and_federal_law_are_not_sports_anchors(self):
+        result = select_candidate_profile(
+            {
+                "title": "Специалист по документообороту",
+                "description": (
+                    "Взаимодействие с Российской Федерацией, соблюдение федерального "
+                    "законодательства и требований нормативных актов."
+                ),
+            },
+            _registry(),
+        )
+        self.assertFalse(result["has_sport_context"])
+        self.assertEqual(result["domain"], "general")
+        self.assertNotIn("sports_organizations", result["vacancy_topics"])
+        self.assertFalse(any(fact["id"].startswith("SPORT_") for fact in result["selected_facts"]))
+
+    def test_explicit_sports_federation_remains_a_valid_sports_anchor(self):
+        result = select_candidate_profile(
+            {
+                "title": "Менеджер спортивной федерации",
+                "description": "Координация проектов и взаимодействие с партнёрами.",
+            },
+            _registry(),
+        )
+        self.assertTrue(result["has_sport_context"])
+        self.assertEqual(result["primary_profile"], "P1")
+        self.assertIn("sports_organizations", result["vacancy_topics"])
