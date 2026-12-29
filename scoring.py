@@ -856,9 +856,17 @@ def _dimension_score(value: float) -> float:
     return _clamp_0_100(value)
 
 
-def _candidate_evidence_scores(selection: dict[str, Any]) -> dict[str, float]:
+def _candidate_evidence_scores(
+    selection: dict[str, Any],
+    has_sport_context: bool = False,
+) -> dict[str, float]:
     scores = {f"P{i}": 0.0 for i in range(1, 6)}
     for fact in selection.get("selected_facts", []):
+        # Generic corporate events can match the selector's broad event topic.
+        # Sports-delivery facts are usable only when the vacancy has an actual
+        # sports anchor (sport, federation, tournament, competition, etc.).
+        if str(fact.get("id") or "").startswith("SPORT_") and not has_sport_context:
+            continue
         if fact.get("confidence") not in ("confirmed", "careful"):
             continue
         weight = float(fact.get("relevance_score") or 0)
@@ -971,7 +979,15 @@ def score_vacancy(vacancy: dict[str, Any], config: Settings, stopwords: set[str]
          "title": title, "description": description},
         registry, max_facts=100,
     )
-    evidence_scores = _candidate_evidence_scores(selection)
+    has_sport_context = bool(_SPORT_CORE_RE.search(full_text))
+    evidence_scores = _candidate_evidence_scores(selection, has_sport_context=has_sport_context)
+    residential_non_target = bool(re.search(
+        r"\b(управляющ\w*\s+(?:жил\w*\s+комплекс\w*|жк)|"
+        r"эксплуатац\w*\s+жил\w*\s+недвижимост\w*)\b",
+        full_text, re.I,
+    ))
+    if residential_non_target:
+        evidence_scores["P5"] = min(evidence_scores["P5"], 48.0)
     best_profile = max((f"P{i}" for i in range(1, 6)),
                        key=lambda code: (evidence_scores[code], -int(code[1:])))
     professional = evidence_scores[best_profile]
