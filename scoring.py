@@ -489,6 +489,7 @@ def _legacy_score_vacancy(
     desc = _strip_html(desc_raw)
     city_label = _extract_city_strict(vacancy)
     full_text = f"{title}\n{city_label.lower()}\n{desc}".strip()
+    sport_text = sports_context_text(title_raw, desc_raw)
 
     work_format = _detect_format(schedule_raw, employment_raw, full_text)
     exp_norm = _normalize_experience(exp_raw, full_text)
@@ -581,8 +582,12 @@ def _legacy_score_vacancy(
         reasons.append("Зарубежье/СНГ: удалёнка/релокация/поездки (+6)")
 
     # Спорт — приоритет №1 (без ложного срабатывания на стройке/силовиках/складе)
-    sport_hits = len(_SPORT_CORE_RE.findall(full_text))
-    if sport_hits and not _NON_SPORT_EVENT_CONTEXT_RE.search(full_text):
+    sport_hits = len(_SPORT_CORE_RE.findall(sport_text))
+    if (
+        sport_hits
+        and _SPORT_DOMAIN_ANCHOR_RE.search(sport_text)
+        and not _NON_SPORT_EVENT_CONTEXT_RE.search(full_text)
+    ):
         sport_bonus = min(14.0, round(sport_hits * 3.0, 1))
         common_bonus += sport_bonus
         reasons.append(f"спорт/мероприятия приоритет №1 (+{sport_bonus:g})")
@@ -758,7 +763,13 @@ def _legacy_score_vacancy(
         capped_pos = min(65.0, raw_pos * p_weight)
         total_p = _clamp_0_100(capped_pos + skill_bonus + common_bonus - common_penalty - raw_neg)
         domain_anchor = _PROFILE_DOMAIN_ANCHORS.get(p_code)
-        if domain_anchor is not None and not domain_anchor.search(full_text):
+        sports_anchor_missing = (
+            p_code in ("P1", "P2")
+            and not _SPORT_DOMAIN_ANCHOR_RE.search(sports_context_text(title_raw, desc_raw))
+        )
+        if domain_anchor is not None and (
+            not domain_anchor.search(full_text) or sports_anchor_missing
+        ):
             total_p = min(total_p, 40.0)
             matched_tags.append("нет профильного отраслевого/функционального якоря: рейтинг ограничен 48")
 
@@ -840,7 +851,7 @@ class VacancyScorer:
 import json
 from functools import lru_cache
 from pathlib import Path
-from application_assistant.selector import select_candidate_profile
+from application_assistant.selector import select_candidate_profile, sports_context_text
 
 
 @lru_cache(maxsize=4)
@@ -883,8 +894,16 @@ def _candidate_evidence_scores(
     return result
 
 
-def _industry_affinity(text: str, profile: str) -> tuple[float, str]:
-    if profile in ("P1", "P2") and _SPORT_DOMAIN_ANCHOR_RE.search(text):
+def _industry_affinity(
+    text: str,
+    profile: str,
+    has_sport_context: bool | None = None,
+) -> tuple[float, str]:
+    if has_sport_context is None:
+        has_sport_context = bool(
+            _SPORT_DOMAIN_ANCHOR_RE.search(sports_context_text("", text))
+        )
+    if profile in ("P1", "P2") and has_sport_context:
         return 100.0, "подтверждён спортивный отраслевой контекст"
     if profile == "P3" and _DUE_DILIGENCE_RISK_RE.search(text):
         return 90.0, "проверки контрагентов и оценка рисков"
@@ -1022,7 +1041,7 @@ def score_vacancy(vacancy: dict[str, Any], config: Settings, stopwords: set[str]
          "title": title, "description": description},
         registry, max_facts=100,
     )
-    has_sport_context = bool(_SPORT_DOMAIN_ANCHOR_RE.search(full_text))
+    has_sport_context = bool(selection.get("has_sport_context", False))
     evidence_scores = _candidate_evidence_scores(selection, has_sport_context=has_sport_context)
     residential_non_target = bool(re.search(
         r"\b(управляющ\w*\s+(?:жил\w*\s+комплекс\w*|жк)|эксплуатац\w*\s+жил\w*\s+недвижимост\w*)\b",
@@ -1033,7 +1052,9 @@ def score_vacancy(vacancy: dict[str, Any], config: Settings, stopwords: set[str]
     best_profile = max((f"P{i}" for i in range(1, 6)),
                        key=lambda code: (evidence_scores[code], -int(code[1:])))
     professional = evidence_scores[best_profile]
-    industry, industry_note = _industry_affinity(full_text, best_profile)
+    industry, industry_note = _industry_affinity(
+        full_text, best_profile, has_sport_context=has_sport_context
+    )
     critical, critical_statuses, critical_warnings = _critical_requirements(
         full_text, list(getattr(config, "barrier_patterns", []) or []), registry, has_description
     )
