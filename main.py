@@ -225,7 +225,9 @@ def run_search(settings: Settings, log_path: Path, run_id: str | None = None) ->
 
     all_vacancies = db.get_all_vacancies()
     excel_path, report_path = _report_paths(settings, run_id)
-    excel_path = reporter.export_excel(all_vacancies, excel_path)
+    excel_path = reporter.export_excel(
+        all_vacancies, excel_path, queue_items=db.get_queue_items()
+    )
     report_path = reporter.export_markdown(all_vacancies, report_path)
     score_elapsed = time.monotonic() - t_score_start
 
@@ -275,7 +277,9 @@ def run_rescore(settings: Settings, log_path: Path, run_id: str | None = None) -
 
     updated_vacancies = db.get_all_vacancies()
     excel_path, report_path = _report_paths(settings, run_id)
-    excel_path = reporter.export_excel(updated_vacancies, excel_path)
+    excel_path = reporter.export_excel(
+        updated_vacancies, excel_path, queue_items=db.get_queue_items()
+    )
     report_path = reporter.export_markdown(updated_vacancies, report_path)
     score_elapsed = time.monotonic() - t_score_start
 
@@ -429,7 +433,9 @@ def run_drafts(settings: Settings, log_path: Path, run_id: str | None = None) ->
 
     reporter = ReportGenerator(settings)
     excel_path, report_path = _report_paths(settings, run_id)
-    excel_path = reporter.export_excel(vacancies, excel_path, application_drafts=drafts)
+    excel_path = reporter.export_excel(
+        vacancies, excel_path, application_drafts=drafts, queue_items=db.get_queue_items()
+    )
     report_path = reporter.export_markdown(vacancies, report_path)
 
     ready_count = sum(bool(item.get("letter")) for item in drafts.values())
