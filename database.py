@@ -428,6 +428,35 @@ class VacancyDatabase:
                 inserted += 1
         return inserted
 
+    def backfill_missing_descriptions(self, vacancies: list[dict[str, Any]]) -> int:
+        """Add existing active vacancies without descriptions to the persistent queue.
+
+        This is an idempotent migration helper: it does not fetch descriptions or
+        alter vacancy scores/statuses. Existing queue attempts and loaded states
+        are preserved by enqueue_candidates().
+        """
+        candidates: list[dict[str, Any]] = []
+        for vacancy in vacancies:
+            vacancy_id = str(vacancy.get("vacancy_id") or "").strip()
+            if not vacancy_id:
+                continue
+            status = self._normalize_status(vacancy.get("status"))
+            if status != "new":
+                continue
+            if str(vacancy.get("raw_text") or "").strip():
+                continue
+            try:
+                if int(vacancy.get("details_loaded") or 0) == 1:
+                    continue
+            except (TypeError, ValueError):
+                pass
+            candidate = dict(vacancy)
+            candidate["_queue_score"] = float(
+                candidate.get("total_score", candidate.get("score", 0.0)) or 0.0
+            )
+            candidates.append(candidate)
+        return self.enqueue_candidates(candidates)
+
     def get_pending_queue(self, limit: int | None = None) -> list[dict[str, Any]]:
         query = "SELECT payload_json FROM vacancy_queue WHERE status = 'pending' ORDER BY priority_score DESC, first_seen_at ASC, vacancy_id ASC"
         params: tuple[Any, ...] = ()
