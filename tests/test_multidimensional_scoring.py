@@ -1,7 +1,8 @@
 import unittest
 
 from config import Settings
-from scoring import score_vacancy
+from scoring import score_vacancy, _load_fact_registry
+from application_assistant.selector import select_candidate_profile
 
 
 class MultidimensionalScoringTests(unittest.TestCase):
@@ -45,8 +46,23 @@ class MultidimensionalScoringTests(unittest.TestCase):
                 "эксплуатация площадок, аренда, договоры и координация подрядчиков."
             ),
         )
+        selection = select_candidate_profile(
+            {
+                "title": "Руководитель спортивного объекта",
+                "description": (
+                    "Управление спортивным объектом и спортивным комплексом, "
+                    "эксплуатация площадок, аренда, договоры и координация подрядчиков."
+                ),
+            },
+            _load_fact_registry(str(self.config.paths.get("candidate_facts_path", "data/candidate_facts.json"))),
+            max_facts=100,
+        )
+        self.assertEqual(selection["primary_profile"], "P2", msg=str(selection))
         self.assertGreater(result["profile_scores"]["P2"], 0)
-        self.assertEqual(result["best_profile_id"], 2)
+        self.assertEqual(
+            result["best_profile_id"], 2,
+            msg=f"profile_scores={result['profile_scores']}; evidence_ids={result['candidate_evidence_ids']}",
+        )
 
     def test_aml_keyword_does_not_create_candidate_experience(self):
         result = self.score(
