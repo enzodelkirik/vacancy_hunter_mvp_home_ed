@@ -34,6 +34,12 @@ _SPORT_CORE_RE = re.compile(
     r"спартакиад\w*|олимпиад\w*|первенств\w*|матч\w*|трениров\w*)\b",
     re.IGNORECASE,
 )
+# Строгий отраслевой якорь: одиночное упоминание спорта не делает вакансию спортивной.
+_SPORT_DOMAIN_ANCHOR_RE = re.compile(
+    r"\\b(спортивн\\w*\\s+(?:проект\\w*|мероприят\\w*|клуб\\w*|центр\\w*|объект\\w*|организац\\w*|команд\\w*|соревнован\\w*|инфраструктур\\w*)|"
+    r"федерац\\w*|турнир\\w*|соревнован\\w*|чемпионат\\w*|спартакиад\\w*|олимпиад\\w*|первенств\\w*|матч\\w*|трениров\\w*)\\b",
+    re.IGNORECASE,
+)
 _NON_SPORT_EVENT_CONTEXT_RE = re.compile(
     r"\b(омон|склад\w*|\bпнр\b|\bэом\b|\bсмр\b|тепловой\s+энерг\w*|строительн\w*\s+контрол\w*|"
     r"кабел\w*|электромонт\w*|пусконаладочн\w*)\b",
@@ -878,7 +884,7 @@ def _candidate_evidence_scores(
 
 
 def _industry_affinity(text: str, profile: str) -> tuple[float, str]:
-    if profile in ("P1", "P2") and _SPORT_CORE_RE.search(text):
+    if profile in ("P1", "P2") and _SPORT_DOMAIN_ANCHOR_RE.search(text):
         return 100.0, "подтверждён спортивный отраслевой контекст"
     if profile == "P3" and _DUE_DILIGENCE_RISK_RE.search(text):
         return 90.0, "проверки контрагентов и оценка рисков"
@@ -1016,7 +1022,7 @@ def score_vacancy(vacancy: dict[str, Any], config: Settings, stopwords: set[str]
          "title": title, "description": description},
         registry, max_facts=100,
     )
-    has_sport_context = bool(_SPORT_CORE_RE.search(full_text))
+    has_sport_context = bool(_SPORT_DOMAIN_ANCHOR_RE.search(full_text))
     evidence_scores = _candidate_evidence_scores(selection, has_sport_context=has_sport_context)
     residential_non_target = bool(re.search(
         r"\b(управляющ\w*\s+(?:жил\w*\s+комплекс\w*|жк)|эксплуатац\w*\s+жил\w*\s+недвижимост\w*)\b",
