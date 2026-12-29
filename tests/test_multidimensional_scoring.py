@@ -35,6 +35,18 @@ class MultidimensionalScoringTests(unittest.TestCase):
         self.assertGreater(result["dimension_scores"]["professional_fit"], 48)
         self.assertTrue(result["candidate_evidence_ids"])
         self.assertGreater(result["profile_scores"]["P1"], 48)
+        self.assertEqual(result["best_profile_id"], 1)
+
+    def test_sports_venue_primary_profile_wins_shared_evidence_tie(self):
+        result = self.score(
+            "Руководитель спортивного объекта",
+            (
+                "Управление спортивным объектом и спортивным комплексом, "
+                "эксплуатация площадок, аренда, договоры и координация подрядчиков."
+            ),
+        )
+        self.assertGreater(result["profile_scores"]["P2"], 0)
+        self.assertEqual(result["best_profile_id"], 2)
 
     def test_aml_keyword_does_not_create_candidate_experience(self):
         result = self.score(
