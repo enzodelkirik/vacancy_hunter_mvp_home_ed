@@ -251,6 +251,30 @@ def run_search(settings: Settings, log_path: Path, run_id: str | None = None) ->
     return True
 
 
+def run_report(settings: Settings, log_path: Path, run_id: str | None = None) -> None:
+    """Export the current database state without searching or recalculating scores."""
+    run_id = run_id or _run_id_from_log(log_path, "report")
+    logging.info("RUN_ID=%s | COMMAND=report | STATUS=STARTED", run_id)
+
+    db = VacancyDatabase(settings.paths.db_path)
+    reporter = ReportGenerator(settings)
+    vacancies = db.get_all_vacancies()
+    if not vacancies:
+        logging.warning("База данных пуста. Отчёт не создан.")
+        logging.info("RUN_ID=%s | COMMAND=report | STATUS=NO_DATA", run_id)
+        return
+
+    excel_path, report_path = _report_paths(settings, run_id)
+    excel_path = reporter.export_excel(
+        vacancies, excel_path, queue_items=db.get_queue_items()
+    )
+    report_path = reporter.export_markdown(vacancies, report_path)
+    logging.info("Экспорт без пересчёта: вакансий=%s", len(vacancies))
+    logging.info("Excel-отчёт создан: %s", excel_path)
+    logging.info("Markdown-отчёт создан: %s", report_path)
+    logging.info("RUN_ID=%s | COMMAND=report | STATUS=SUCCESS", run_id)
+
+
 def run_rescore(settings: Settings, log_path: Path, run_id: str | None = None) -> None:
     t0 = time.monotonic()
     run_id = run_id or _run_id_from_log(log_path, "rescore")
@@ -473,6 +497,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--log-dir", default="logs", help="Каталог для автоматических логов")
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("search", help="Поиск и загрузка новых вакансий")
+    subparsers.add_parser("report", help="Экспорт текущей БД в отчёт без поиска и пересчёта")
     subparsers.add_parser("rescore", help="Пересчёт баллов и отчётов по существующей БД")
     subparsers.add_parser("drafts", help="Подготовка черновиков писем через локальный Ollama")
     subparsers.add_parser("reset", help="Удаление БД и текущих отчётов")
@@ -492,6 +517,8 @@ def main() -> None:
         if args.command == "search":
             if not run_search(settings, log_path, run_id):
                 raise SystemExit(2)
+        elif args.command == "report":
+            run_report(settings, log_path, run_id)
         elif args.command == "rescore":
             run_rescore(settings, log_path, run_id)
         elif args.command == "drafts":
