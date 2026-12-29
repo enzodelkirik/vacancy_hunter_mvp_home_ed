@@ -88,6 +88,48 @@ class SearchFailureGuardTests(unittest.TestCase):
         )
         reporter_class.return_value.export_markdown.assert_called_once_with([], expected_markdown)
 
+    @patch("main.ReportGenerator")
+    @patch("main.VacancyScorer")
+    @patch("main.VacancyDatabase")
+    def test_report_command_exports_existing_scores_without_recalculation(
+        self, db_class, scorer_class, reporter_class
+    ):
+        db = db_class.return_value
+        db.get_all_vacancies.return_value = [
+            {"vacancy_id": "123", "title": "Сохранённая вакансия", "total_score": 67.0}
+        ]
+        run_id = "20261229_130000_000001"
+
+        app.run_report(self.settings, self.root / "report.log", run_id)
+
+        expected_excel = self.root / "output" / "runs" / f"VacancyHunter_{run_id}.xlsx"
+        expected_markdown = self.root / "output" / "runs" / f"VacancyHunter_{run_id}.md"
+        reporter_class.return_value.export_excel.assert_called_once_with(
+            db.get_all_vacancies.return_value,
+            expected_excel,
+            queue_items=db.get_queue_items.return_value,
+        )
+        reporter_class.return_value.export_markdown.assert_called_once_with(
+            db.get_all_vacancies.return_value, expected_markdown
+        )
+        db.update_score.assert_not_called()
+        db.upsert_vacancy.assert_not_called()
+        scorer_class.assert_not_called()
+
+    @patch("main.ReportGenerator")
+    @patch("main.VacancyScorer")
+    @patch("main.VacancyDatabase")
+    def test_report_command_does_not_create_empty_report(
+        self, db_class, scorer_class, reporter_class
+    ):
+        db_class.return_value.get_all_vacancies.return_value = []
+
+        app.run_report(self.settings, self.root / "report.log", "20261229_130001_000002")
+
+        reporter_class.return_value.export_excel.assert_not_called()
+        reporter_class.return_value.export_markdown.assert_not_called()
+        scorer_class.assert_not_called()
+
     def test_report_paths_are_unique_and_timestamped(self):
         first = app._report_paths(self.settings, "20261222_120000_000001")
         second = app._report_paths(self.settings, "20261222_120001_000002")
