@@ -71,11 +71,13 @@ class PersistenceAndReportTests(unittest.TestCase):
 
     def test_excel_and_markdown_reports_are_created_with_vacancy(self):
         self.db.upsert_vacancy(self.vacancy)
+        self.db.enqueue_candidates([{**self.vacancy, "_queue_score": 73.5}])
         vacancies = self.db.get_all_vacancies()
         reporter = ReportGenerator(self.settings)
         excel_path = reporter.export_excel(
             vacancies,
             self.root / "result.xlsx",
+            queue_items=self.db.get_queue_items(),
             application_drafts={
                 "987654321": {
                     "letter": "Тестовый черновик сопроводительного письма.",
@@ -93,9 +95,13 @@ class PersistenceAndReportTests(unittest.TestCase):
         self.addCleanup(workbook.close)
         self.assertEqual(
             workbook.sheetnames,
-            ["Сводка", "Приоритет", "Все вакансии", "По профилям", "Обработанные", "Контроль качества", "Подготовка отклика"],
+            [
+                "Сводка", "Высокий приоритет", "Стоит посмотреть", "Нужна проверка",
+                "Низкая вероятность", "Все вакансии", "По профилям", "Обработанные",
+                "Очередь загрузки", "История запусков", "Контроль качества", "Подготовка отклика",
+            ],
         )
-        sheet = workbook["Приоритет"]
+        sheet = workbook["Высокий приоритет"]
         values = list(sheet.values)
         self.assertGreaterEqual(len(values), 2)
         self.assertIn("Руководитель спортивных проектов", values[1])
@@ -106,6 +112,19 @@ class PersistenceAndReportTests(unittest.TestCase):
         self.assertIn("Фикс. от", all_headers)
         self.assertIn("P5: Операционка", all_headers)
         self.assertEqual(all_sheet["G2"].value, 250000)
+        for dimension_header in (
+            "Проф. соответствие", "Отраслевая близость", "Критические требования",
+            "Финансы", "Орг. условия", "Полнота информации",
+        ):
+            self.assertIn(dimension_header, all_headers)
+
+        queue_sheet = workbook["Очередь загрузки"]
+        self.assertEqual(queue_sheet.max_row, 2)
+        self.assertEqual(queue_sheet["C2"].value, "Руководитель спортивных проектов")
+        self.assertEqual(queue_sheet["H2"].value, 0)
+        self.assertEqual(queue_sheet["N2"].hyperlink.target, "https://hh.ru/vacancy/987654321")
+        history_sheet = workbook["История запусков"]
+        self.assertEqual(history_sheet["A1"].value, "Дата / время")
 
         application_sheet = workbook["Подготовка отклика"]
         application_headers = [cell.value for cell in application_sheet[1]]
