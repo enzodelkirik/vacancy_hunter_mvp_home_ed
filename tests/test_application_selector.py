@@ -101,3 +101,32 @@ class ApplicationSelectorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SportsSelectorDomainGuardTests(unittest.TestCase):
+    def test_incidental_sport_mention_does_not_select_sports_profile(self):
+        result = select_candidate_profile(
+            {
+                "title": "Начальник производственно-технического отдела",
+                "description": (
+                    "Координация эксплуатации объектов и инфраструктуры. "
+                    "Компания поддерживает корпоративный спорт сотрудников."
+                ),
+            },
+            _registry(),
+        )
+        self.assertNotEqual(result["primary_profile"], "P1")
+        selected = {fact["id"] for fact in result["selected_facts"]}
+        self.assertNotIn("SPORT_001", selected)
+        self.assertNotIn("SPORT_002", selected)
+        self.assertNotIn("SPORT_004", selected)
+
+    def test_explicit_sports_event_still_selects_sports_profile(self):
+        result = select_candidate_profile(
+            {
+                "title": "Руководитель спортивных мероприятий",
+                "description": "Организация турниров и соревнований с федерациями.",
+            },
+            _registry(),
+        )
+        self.assertEqual(result["primary_profile"], "P1")
