@@ -1050,18 +1050,24 @@ def score_vacancy(vacancy: dict[str, Any], config: Settings, stopwords: set[str]
     ))
     if residential_non_target:
         evidence_scores["P5"] = min(evidence_scores["P5"], 48.0)
-    # If evidence scores tie, preserve the selector's role-based primary profile.
-    # Shared facts can legitimately support multiple profiles (notably P1 and P2),
-    # so profile number alone must not decide the recommended resume.
+    # The selector identifies the vacancy's primary job function. If the
+    # candidate has any relevant verified evidence for that profile, keep it
+    # as the recommended resume instead of letting generic cross-profile
+    # facts (for example, coordination or contracts) pull the choice elsewhere.
+    # If the primary profile has no evidence, fall back to the strongest
+    # evidence-backed profile; ties still prefer the selector's primary profile.
     primary_profile = str(selection.get("primary_profile") or "")
-    best_profile = max(
-        (f"P{i}" for i in range(1, 6)),
-        key=lambda code: (
-            evidence_scores[code],
-            code == primary_profile,
-            -int(code[1:]),
-        ),
-    )
+    if primary_profile in evidence_scores and evidence_scores[primary_profile] > 0:
+        best_profile = primary_profile
+    else:
+        best_profile = max(
+            (f"P{i}" for i in range(1, 6)),
+            key=lambda code: (
+                evidence_scores[code],
+                code == primary_profile,
+                -int(code[1:]),
+            ),
+        )
     professional = evidence_scores[best_profile]
     industry, industry_note = _industry_affinity(
         full_text, best_profile, has_sport_context=has_sport_context
