@@ -28,6 +28,23 @@ class PersistentQueueTests(unittest.TestCase):
         self.db_path = self.root / "vacancies.db"
         self.db = VacancyDatabase(str(self.db_path))
 
+    def test_backfill_adds_only_active_vacancies_without_descriptions_idempotently(self):
+        self.db.upsert_vacancy({**card("701"), "total_score": 88})
+        self.db.upsert_vacancy({**card("702"), "total_score": 20, "raw_text": "Уже загружено"})
+        self.db.upsert_vacancy({**card("703"), "total_score": 70, "status": "applied"})
+        self.db.upsert_vacancy({**card("704"), "total_score": 65, "details_loaded": 1})
+
+        vacancies = self.db.get_all_vacancies(include_handled=True)
+        self.assertEqual(self.db.backfill_missing_descriptions(vacancies), 1)
+        self.assertEqual(self.db.backfill_missing_descriptions(vacancies), 1)
+
+        pending = self.db.get_pending_queue()
+        self.assertEqual([item["vacancy_id"] for item in pending], ["701"])
+        self.assertEqual(self.db.get_queue_stats()["pending"], 1)
+        saved = {item["vacancy_id"]: item for item in self.db.get_all_vacancies()}
+        self.assertEqual(saved["701"]["total_score"], 88)
+        self.assertEqual(saved["701"]["status"], "new")
+
     def test_queue_survives_reopen_and_retries_failed_candidates(self):
         self.db.enqueue_candidates([
             {**card("101"), "_queue_score": 15},
