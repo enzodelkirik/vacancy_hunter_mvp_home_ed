@@ -83,7 +83,9 @@ class SearchFailureGuardTests(unittest.TestCase):
         db.get_all_vacancies.assert_called_once_with()
         expected_excel = self.root / "output" / "runs" / f"VacancyHunter_{run_id}.xlsx"
         expected_markdown = self.root / "output" / "runs" / f"VacancyHunter_{run_id}.md"
-        reporter_class.return_value.export_excel.assert_called_once_with([], expected_excel)
+        reporter_class.return_value.export_excel.assert_called_once_with(
+            [], expected_excel, queue_items=db_class.return_value.get_queue_items()
+        )
         reporter_class.return_value.export_markdown.assert_called_once_with([], expected_markdown)
 
     def test_report_paths_are_unique_and_timestamped(self):
