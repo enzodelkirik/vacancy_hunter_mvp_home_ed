@@ -7,7 +7,7 @@ import re
 import unittest
 
 from config import Settings
-from scoring import _ANTIMAGNET_RE, score_vacancy
+from scoring import _ANTIMAGNET_RE, _industry_affinity, score_vacancy
 
 
 class ScoringCalibrationTests(unittest.TestCase):
@@ -294,3 +294,22 @@ class ProfileRelevanceGuardrailTests(unittest.TestCase):
         self.assertLessEqual(result["profile_scores"]["P1"], 48.0)
 
 
+
+
+class SportsDomainAnchorTests(unittest.TestCase):
+    def test_generic_sport_mention_does_not_establish_sports_industry(self):
+        for text in (
+            "Компания поддерживает корпоративный спорт сотрудников.",
+            "Производственно-технический отдел, обслуживание инфраструктуры и объектов.",
+        ):
+            with self.subTest(text=text):
+                score, note = _industry_affinity(text, "P1")
+                self.assertEqual(score, 35.0)
+                self.assertEqual(note, "целевой отраслевой якорь не обнаружен")
+
+    def test_explicit_sports_competition_establishes_sports_industry(self):
+        score, note = _industry_affinity(
+            "Организация спортивных турниров и соревнований с федерациями.", "P1"
+        )
+        self.assertEqual(score, 100.0)
+        self.assertEqual(note, "подтверждён спортивный отраслевой контекст")
