@@ -251,6 +251,27 @@ def run_search(settings: Settings, log_path: Path, run_id: str | None = None) ->
     return True
 
 
+def run_queue_backfill(settings: Settings, log_path: Path, run_id: str | None = None) -> None:
+    """Backfill the persistent description queue from the existing database only."""
+    run_id = run_id or _run_id_from_log(log_path, "queue-backfill")
+    logging.info("RUN_ID=%s | COMMAND=queue-backfill | STATUS=STARTED", run_id)
+    db = VacancyDatabase(settings.paths.db_path)
+    vacancies = db.get_all_vacancies(include_handled=False)
+    eligible_count = sum(
+        1 for item in vacancies
+        if not str(item.get("raw_text") or "").strip()
+        and int(item.get("details_loaded") or 0) != 1
+    )
+    queued_count = db.backfill_missing_descriptions(vacancies)
+    stats = db.get_queue_stats()
+    logging.info(
+        "Очередь дополнена из существующей БД: подходящих=%s | обработано=%s | ожидают=%s | загружено=%s",
+        eligible_count, queued_count, stats.get("pending", 0), stats.get("loaded", 0),
+    )
+    logging.info("Скоринг, статусы вакансий и данные HH.ru не изменялись.")
+    logging.info("RUN_ID=%s | COMMAND=queue-backfill | STATUS=SUCCESS", run_id)
+
+
 def run_report(settings: Settings, log_path: Path, run_id: str | None = None) -> None:
     """Export the current database state without searching or recalculating scores."""
     run_id = run_id or _run_id_from_log(log_path, "report")
@@ -498,6 +519,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("search", help="Поиск и загрузка новых вакансий")
     subparsers.add_parser("report", help="Экспорт текущей БД в отчёт без поиска и пересчёта")
+    subparsers.add_parser("queue-backfill", help="Добавить старые вакансии без описаний в постоянную очередь")
     subparsers.add_parser("rescore", help="Пересчёт баллов и отчётов по существующей БД")
     subparsers.add_parser("drafts", help="Подготовка черновиков писем через локальный Ollama")
     subparsers.add_parser("reset", help="Удаление БД и текущих отчётов")
@@ -519,6 +541,8 @@ def main() -> None:
                 raise SystemExit(2)
         elif args.command == "report":
             run_report(settings, log_path, run_id)
+        elif args.command == "queue-backfill":
+            run_queue_backfill(settings, log_path, run_id)
         elif args.command == "rescore":
             run_rescore(settings, log_path, run_id)
         elif args.command == "drafts":
