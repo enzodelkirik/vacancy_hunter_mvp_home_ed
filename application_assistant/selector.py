@@ -7,11 +7,40 @@ from typing import Any
 _HTML_RE = re.compile(r"<[^>]+>")
 _SPACE_RE = re.compile(r"\s+")
 
+# Список корпоративных льгот, а не описание деятельности работодателя.
+# Убираем только перечисление после формулировки «спортивные клубы:».
+_SPORT_BENEFIT_LIST_RE = re.compile(
+    r"\bспортивн\w*\s+клуб\w*\s*[:：—–-]\s*"
+    r"(?:футбол\w*|хокке\w*|теннис\w*|баскетбол\w*|волейбол\w*|"
+    r"бег\w*|шахмат\w*|киберспорт\w*|плаван\w*|фитнес\w*)"
+    r"(?:\s*[,;/|]\s*(?:футбол\w*|хокке\w*|теннис\w*|баскетбол\w*|"
+    r"волейбол\w*|бег\w*|шахмат\w*|киберспорт\w*|плаван\w*|фитнес\w*))*",
+    re.IGNORECASE,
+)
+
+# Одиночное слово «федерация» не является спортивным якорем.
+_SPORT_FEDERATION_RE = re.compile(
+    r"\b(?:спортивн\w*\s+федерац\w*|"
+    r"федерац\w*\s+(?:по\s+)?(?:футбол\w*|хокке\w*|теннис\w*|"
+    r"баскетбол\w*|волейбол\w*|легк\w*\s+атлетик\w*|плаван\w*|"
+    r"гимнастик\w*|единоборств\w*|спорта))\b",
+    re.IGNORECASE,
+)
+
+def sports_context_text(title: Any, description: Any) -> str:
+    """Return vacancy text with a narrowly defined corporate-benefits list removed."""
+    raw = f"{title or ''} {description or ''}"
+    raw = _HTML_RE.sub(" ", raw)
+    raw = _SPORT_BENEFIT_LIST_RE.sub(" ", raw)
+    return _clean(raw)
+
+
 # Профиль P1 получает приоритет только при наличии спортивного контекста.
 # Слова «event» и «мероприятия» сами по себе спортивный профиль не включают.
 _SPORT_RE = re.compile(
     r"\b(спортивн\w*\s+(?:проект\w*|мероприят\w*|клуб\w*|центр\w*|объект\w*|организац\w*|команд\w*|соревнован\w*|инфраструктур\w*|(?:и\s+)?(?:event|ивент)\w*|(?:маркетингов\w*\s+)?агентств\w*|партн[её]рств\w*|спонсорств\w*)|развити\w*\s+спорт\w*|"
-    r"федерац\w*|турнир\w*|соревнован\w*|чемпионат\w*|спартакиад\w*|олимпиад\w*|первенств\w*|матч\w*|трениров\w*)\b",
+    r"(?:спортивн\w*\s+федерац\w*|федерац\w*\s+(?:по\s+)?(?:футбол\w*|хокке\w*|теннис\w*|баскетбол\w*|волейбол\w*|легк\w*\s+атлетик\w*|плаван\w*|гимнастик\w*|единоборств\w*|спорта))|"
+    r"турнир\w*|соревнован\w*|чемпионат\w*|спартакиад\w*|олимпиад\w*|первенств\w*|матч\w*|трениров\w*)\b",
     re.IGNORECASE,
 )
 _SECURITY_RE = re.compile(
@@ -81,7 +110,7 @@ def _profile_scores(text: str) -> dict[str, int]:
 
 
 _VACANCY_TOPIC_PATTERNS: dict[str, str] = {
-    "sports_events": r"спортивн\w*\s+(?:проект\w*|мероприят\w*|команд\w*|соревнован\w*)|футбол\w*|хокке\w*|теннис\w*|баскетбол\w*|волейбол\w*|турнир\w*|соревнован\w*|чемпионат\w*|матч\w*|федерац\w*",
+    "sports_events": r"спортивн\w*\s+(?:проект\w*|мероприят\w*|команд\w*|соревнован\w*)|футбол\w*|хокке\w*|теннис\w*|баскетбол\w*|волейбол\w*|турнир\w*|соревнован\w*|чемпионат\w*|матч\w*|(?:спортивн\w*\s+федерац\w*|федерац\w*\s+(?:по\s+)?(?:футбол\w*|хокке\w*|теннис\w*|баскетбол\w*|волейбол\w*|легк\w*\s+атлетик\w*|плаван\w*|гимнастик\w*|единоборств\w*|спорта))",
     "sports_venues": r"спортивн\w*\s+(?:объект\w*|комплекс\w*|площадк\w*)|стадион\w*|арен\w*|ледов\w*\s+дворец\w*|venue|facility",
     "major_event": r"международн\w*|чемпионат\s+мира|финал|uefa|лига\s+чемпионов|крупн\w*\s+мероприят",
     "venue_preparation": r"подготовк\w*|готовност\w*|техническ\w*|монтаж\w*|демонтаж\w*|временн\w*\s+инфраструктур|тз|райдер",
@@ -103,7 +132,7 @@ _VACANCY_TOPIC_PATTERNS: dict[str, str] = {
     "hr_administration": r"кадр\w*\s+(?:делопроизводств\w*|администрирован\w*|оформлен\w*|уч[её]т\w*)|табел\w*|при[её]м\w*|прием\w*|увольнен\w*|отпуск\w*|воинск\w*|личн\w*\s+дел\w*|hr\s+administration",
     "hr_regulations": r"регламент\w*|лна|локальн\w*\s+норматив\w*|политик\w*",
     "process_design": r"создан\w*\s+систем\w*|выстраив\w*|внедрен\w*|регламент\w*|процесс\w*",
-    "sports_organizations": r"хоккейный\w*\s+клуб|клуб\w*|федерац\w*|спортивн\w*\s+организац",
+    "sports_organizations": r"хоккейный\w*\s+клуб|спортивн\w*\s+клуб\w*|спортивн\w*\s+организац\w*|(?:спортивн\w*\s+федерац\w*|федерац\w*\s+(?:по\s+)?(?:футбол\w*|хокке\w*|теннис\w*|баскетбол\w*|волейбол\w*|легк\w*\s+атлетик\w*|плаван\w*|гимнастик\w*|единоборств\w*|спорта))",
     "public_authorities": r"государственн\w*|фсб|министерств\w*|госорган\w*|военкомат\w*|гш\s+мо|государств\w*\s+структур",
     "stakeholder_coordination": r"руководител\w*\s+подразделен\w*|взаимодейств\w*|координац\w*|согласован\w*",
     "subsidiaries": r"дочерн\w*|дзо|групп\w*\s+компан\w*|холдинг\w*",
@@ -216,23 +245,26 @@ def select_candidate_profile(
     generate application text or submit applications.
     """
     title = _clean(vacancy.get("title"))
-    description = _clean(
+    raw_description = (
         vacancy.get("description")
         or vacancy.get("raw_text")
         or vacancy.get("body")
         or ""
     )
+    description = _clean(raw_description)
     text = f"{title} {description}".strip()
+    sport_text = sports_context_text(vacancy.get("title"), raw_description)
 
-    has_sport = _has(_SPORT_RE.pattern, text)
-    has_event = _has(_EVENT_RE.pattern, text)
+    has_sport = _has(_SPORT_RE.pattern, sport_text)
+    has_event = _has(_EVENT_RE.pattern, sport_text)
+    sports_federation_role = bool(_SPORT_FEDERATION_RE.search(sport_text))
     scores = _profile_scores(text)
 
     title_lower = title
     sports_partnership_role = (
         has_sport
-        and _has(r"партнер\w*|партнёр\w*|спонсор\w*|sponsorship|account\s+manager|аккаунт", text)
-        and _has(r"account\s+manager|аккаунт|агент|agent|менеджер\w*\s+спортивн", title_lower)
+        and _has(r"партнер\w*|партнёр\w*|спонсор\w*|sponsorship|account\s+manager|аккаунт", sport_text)
+        and _has(r"account\s+manager|аккаунт|агент|agent", title_lower)
     )
     sports_branding_role = (
         has_sport
@@ -250,7 +282,7 @@ def select_candidate_profile(
         has_sport
         and has_event
         and _has(r"операционн\w*.*директор|event.*director|руководител\w*.*мероприят", title_lower)
-        and _has(r"подрядчик\w*|смет\w*|договор\w*", text)
+        and _has(r"подрядчик\w*|смет\w*|договор\w*", sport_text)
     )
 
     # Сначала определяем ведущую функцию должности, а не просто самое частое слово.
@@ -263,7 +295,7 @@ def select_candidate_profile(
         primary = "P2"
     elif sports_partnership_role:
         primary = "P2"
-    elif sports_branding_role or sports_project_role:
+    elif sports_branding_role or sports_project_role or sports_federation_role:
         primary = "P1"
     elif has_sport and (has_event or sports_account_director or _has(r"статист\w*|statistic", title_lower)):
         primary = "P1"
@@ -290,13 +322,18 @@ def select_candidate_profile(
             or sports_branding_role
             or sports_project_role
             or _has(r"статист\w*|statistic", title_lower)
+            or sports_federation_role
         )
     ) or event_operations_role
     if not p1_domain_match:
         scores["P1"] = 0
+        if primary == "P1":
+            primary = max(scores, key=lambda key: (scores[key], -int(key[1:])))
+            if scores[primary] == 0:
+                primary = "P5"
     if sports_partnership_role:
         scores["P2"] += 5
-    if has_sport and not sports_partnership_role and _has(r"партнер\w*|партнёр\w*|спонсор\w*|sponsorship", text):
+    if has_sport and not sports_partnership_role and _has(r"партнер\w*|партнёр\w*|спонсор\w*|sponsorship", sport_text):
         scores["P2"] += 5
 
     ranked = sorted(
@@ -307,7 +344,7 @@ def select_candidate_profile(
 
     facts = list(facts_registry.get("facts") or [])
     selected_profiles = {primary, *secondary}
-    vacancy_topics = _vacancy_topics(text)
+    vacancy_topics = _vacancy_topics(sport_text)
     ranked_facts = sorted(
         (
             (*_fact_relevance(fact, vacancy_topics, selected_profiles, primary), index, fact)
@@ -337,6 +374,7 @@ def select_candidate_profile(
         "secondary_profiles": secondary,
         "profile_scores": scores,
         "domain": "sports_event" if has_sport and has_event else "general",
+        "has_sport_context": bool(has_sport),
         "vacancy_topics": sorted(vacancy_topics),
         "selected_facts": selected_facts,
         "gaps": _identify_gaps(text, facts),
