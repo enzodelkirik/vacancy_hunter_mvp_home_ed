@@ -446,12 +446,11 @@ def _estimate_net_salary_rub(vacancy: dict[str, Any], zone_label: str) -> tuple[
     if isinstance(s_from, (int, float)) and s_from > 0:
         val = float(s_from)
     elif isinstance(s_to, (int, float)) and s_to > 0:
-        # Some sources provide only a single upper-bound field.
-        # Keep it as the best available estimate when no lower bound exists.
-        val = float(s_to)
+        # An upper bound is not a guaranteed salary floor.
+        return None, f"[указана только верхняя граница: до {int(s_to):,}]".replace(",", " "), zone_label
 
     if val is None:
-        return None, "[з/п не указана]", zone_label
+        return None, "[гарантированная нижняя граница зарплаты не указана]", zone_label
 
     if currency in ("USD", "$") or "$" in raw_salary or "USD" in raw_salary.upper():
         val *= 95.0
@@ -939,6 +938,43 @@ def _finance_dimension(estimated_net, zone_code, config):
     )
 
 
+def _commercial_mismatch_warnings(full_text: str) -> list[str]:
+    text = str(full_text or "")
+    warnings = []
+    cold_search = re.search(
+        r"холодн\\w*\\s+(?:звонк\\w*|контакт\\w*|продаж\\w*)|"
+        r"самостоятельн\\w*.{0,70}(?:поиск\\w*|привлечен\\w*).{0,50}(?:клиент\\w*|спонсор\\w*|партнер\\w*|партнёр\\w*)|"
+        r"(?:поиск\\w*|привлечен\\w*).{0,50}(?:клиент\\w*|спонсор\\w*|партнер\\w*|партнёр\\w*).{0,40}(?:с\\s+нуля|самостоятельн\\w*)|"
+        r"лидогенерац\\w*",
+        text, re.I | re.S,
+    )
+    cold_negation = re.search(
+        r"(?:без|не требуется|не предполагает|не предусматривает).{0,35}"
+        r"(?:холодн\\w*|поиск\\w*\\s+(?:нов\\w*\\s+)?клиент\\w*)",
+        text, re.I | re.S,
+    )
+    if cold_search and not cold_negation:
+        warnings.append(
+            "Условия могут требовать самостоятельного холодного привлечения клиентов, спонсоров или партнёров; проверить до отклика."
+        )
+
+    commission_only = re.search(
+        r"(?:только\\s+процент\\w*|без\\s+(?:фиксированн\\w*\\s+)?оклад\\w*|"
+        r"оплат\\w*.{0,35}процент\\w*.{0,35}(?:сделк\\w*|продаж\\w*|выручк\\w*)|"
+        r"процент\\w*.{0,35}(?:от\\s+)?(?:оплаченн\\w*\\s+)?сделк\\w*)",
+        text, re.I | re.S,
+    )
+    fixed_pay_mentioned = re.search(
+        r"(?:оклад|фиксированн\\w*\\s+(?:част\\w*|оплат\\w*|зарплат\\w*)|гарантированн\\w*\\s+(?:доход\\w*|оплат\\w*))",
+        text, re.I,
+    )
+    if commission_only and not fixed_pay_mentioned:
+        warnings.append(
+            "Оплата может быть преимущественно комиссионной или зависеть от сделок; гарантированный фикс не подтверждён."
+        )
+    return warnings
+
+
 def _organization_dimension(work_format, employment, full_text):
     score, notes = 75.0, []
     if work_format:
@@ -951,14 +987,17 @@ def _organization_dimension(work_format, employment, full_text):
     else:
         notes.append("тип занятости не указан")
         score -= 5.0
-    if re.search(r"холодн\w*\s+звонк\w*|активн\w*\s+поиск\w*\s+клиент", full_text, re.I):
+    commercial_warnings = _commercial_mismatch_warnings(full_text)
+    if any("холодного привлечения" in warning for warning in commercial_warnings):
         score -= 25.0
-        notes.append("предусмотрен холодный поиск клиентов — существенное несоответствие")
-    if re.search(r"ненормированн\w*\s+рабоч\w*\s+день|постоянн\w*\s+переработк", full_text, re.I):
+        notes.append("вероятно требуется самостоятельное холодное привлечение — существенное несоответствие")
+    if any("комиссионной" in warning for warning in commercial_warnings):
+        score -= 25.0
+        notes.append("гарантированный фикс не подтверждён, возможна комиссионная модель")
+    if re.search(r"ненормированн\\w*\\s+рабоч\\w*\\s+день|постоянн\\w*\\s+переработк", full_text, re.I):
         score -= 10.0
         notes.append("возможен риск постоянных переработок")
     return _dimension_score(score), notes
-
 
 def score_vacancy(vacancy: dict[str, Any], config: Settings, stopwords: set[str] | None = None) -> dict[str, Any]:
     legacy = _legacy_score_vacancy(vacancy, config, stopwords)
@@ -992,6 +1031,8 @@ def score_vacancy(vacancy: dict[str, Any], config: Settings, stopwords: set[str]
     critical, critical_statuses, critical_warnings = _critical_requirements(
         full_text, list(getattr(config, "barrier_patterns", []) or []), registry, has_description
     )
+    commercial_warnings = _commercial_mismatch_warnings(full_text)
+    critical_warnings.extend(commercial_warnings)
     finance, finance_note = _finance_dimension(estimated_net, zone_code, config)
     organization, organization_notes = _organization_dimension(
         str(vacancy.get("work_format") or legacy.get("work_format") or ""),
