@@ -467,3 +467,37 @@ class VacancyDatabase:
         for row in rows:
             stats[str(row["status"])] = int(row["count"])
         return stats
+
+    def get_queue_items(self) -> list[dict[str, Any]]:
+        """Return queue metadata together with the original vacancy card fields."""
+        with self._connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT vacancy_id, payload_json, priority_score, status, attempts,
+                       first_seen_at, last_seen_at, last_attempt_at, loaded_at, last_error
+                FROM vacancy_queue
+                ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END,
+                         priority_score DESC, first_seen_at ASC, vacancy_id ASC
+                """
+            ).fetchall()
+        items: list[dict[str, Any]] = []
+        for row in rows:
+            try:
+                payload = json.loads(str(row["payload_json"]))
+            except (TypeError, json.JSONDecodeError):
+                payload = {}
+            if not isinstance(payload, dict):
+                payload = {}
+            items.append({
+                **payload,
+                "vacancy_id": str(row["vacancy_id"]),
+                "priority_score": float(row["priority_score"] or 0.0),
+                "queue_status": str(row["status"] or ""),
+                "attempts": int(row["attempts"] or 0),
+                "first_seen_at": str(row["first_seen_at"] or ""),
+                "last_seen_at": str(row["last_seen_at"] or ""),
+                "last_attempt_at": str(row["last_attempt_at"] or ""),
+                "loaded_at": str(row["loaded_at"] or ""),
+                "last_error": str(row["last_error"] or ""),
+            })
+        return items
