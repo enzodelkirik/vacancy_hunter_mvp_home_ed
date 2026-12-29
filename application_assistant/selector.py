@@ -81,7 +81,7 @@ def _profile_scores(text: str) -> dict[str, int]:
 
 
 _VACANCY_TOPIC_PATTERNS: dict[str, str] = {
-    "sports_events": r"спорт\w*|sport\w*|футбол\w*|хокке\w*|теннис\w*|турнир\w*|соревнован\w*|чемпионат\w*|матч\w*|федерац\w*|event\w*|мероприят\w*",
+    "sports_events": r"спортивн\w*\s+(?:проект\w*|мероприят\w*|команд\w*|соревнован\w*)|футбол\w*|хокке\w*|теннис\w*|баскетбол\w*|волейбол\w*|турнир\w*|соревнован\w*|чемпионат\w*|матч\w*|федерац\w*",
     "sports_venues": r"спортивн\w*\s+(?:объект\w*|комплекс\w*|площадк\w*)|стадион\w*|арен\w*|ледов\w*\s+дворец\w*|venue|facility",
     "major_event": r"международн\w*|чемпионат\s+мира|финал|uefa|лига\s+чемпионов|крупн\w*\s+мероприят",
     "venue_preparation": r"подготовк\w*|готовност\w*|техническ\w*|монтаж\w*|демонтаж\w*|временн\w*\s+инфраструктур|тз|райдер",
@@ -125,11 +125,19 @@ _VACANCY_TOPIC_PATTERNS: dict[str, str] = {
 
 
 def _vacancy_topics(text: str) -> set[str]:
-    return {
+    topics = {
         topic
         for topic, pattern in _VACANCY_TOPIC_PATTERNS.items()
         if _has(pattern, text)
     }
+    # Generic words (object, infrastructure, sponsors, international event)
+    # must not activate sports facts without an explicit sports-domain anchor.
+    if not _has(_SPORT_RE.pattern, text):
+        topics.difference_update({
+            "sports_events", "sports_venues", "major_event", "venue_preparation",
+            "sports_organizations", "sponsors", "event_scale",
+        })
+    return topics
 
 
 def _fact_relevance(
