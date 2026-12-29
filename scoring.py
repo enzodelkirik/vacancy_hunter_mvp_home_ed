@@ -632,7 +632,10 @@ def _legacy_score_vacancy(
     barrier_hits = 0
     barrier_pen = float(scoring_cfg.get("barrier_penalty", 14.0))
     for b_pat in getattr(config, "barrier_patterns", []):
-        if _compile_pattern(b_pat).search(full_text):
+        # v0.1 barrier entries are structured records; legacy scorer consumes
+        # their regex only as a diagnostic compatibility signal.
+        b_pattern = b_pat.get("pattern", "") if isinstance(b_pat, dict) else b_pat
+        if b_pattern and _compile_pattern(str(b_pattern)).search(full_text):
             barrier_hits += 1
     if barrier_hits:
         total_barrier_pen = min(35.0, round(barrier_hits * barrier_pen, 1))
