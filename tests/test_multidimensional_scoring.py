@@ -71,6 +71,21 @@ class MultidimensionalScoringTests(unittest.TestCase):
         )
         self.assertFalse(result["priority_gate_applied"])
 
+    def test_unconfirmed_security_leadership_blocks_high_priority(self):
+        result = self.score(
+            "Директор службы безопасности",
+            (
+                "Проверка контрагентов, оценка рисков и служебные проверки. "
+                "Обязателен подтверждённый опыт руководства службой безопасности."
+            ),
+            salary_from=250000, salary_currency="RUB", salary_gross=False,
+            employment="Полная занятость", experience="От 3 до 6 лет",
+        )
+        statuses = {item["code"]: item["status"] for item in result["critical_requirements"]}
+        self.assertEqual(statuses["security_leadership"], "unknown")
+        self.assertTrue(result["priority_gate_applied"])
+        self.assertNotEqual(result["priority"], "high")
+
     def test_missing_salary_is_neutral_to_professional_fit(self):
         description = "Организация спортивных турниров, работа с федерациями и подрядчиками."
         without_salary = self.score("Руководитель спортивных проектов", description)
