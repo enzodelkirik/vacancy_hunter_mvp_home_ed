@@ -1,11 +1,13 @@
 """Regression tests for the persistent vacancy-detail queue and score storage."""
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from config import Settings
 from database import VacancyDatabase
 from hh_search import HHSearcher
+from main import run_queue_load
 
 
 def card(vacancy_id, title=None):
@@ -133,6 +135,39 @@ class PersistentQueueTests(unittest.TestCase):
         self.assertEqual([item["vacancy_id"] for item in loaded], ["501"])
         self.assertEqual(stats["queued_candidates_count"], 1)
         self.assertEqual(stats["deferred_count"], 0)
+
+    def test_queue_load_processes_only_pending_queue_without_search(self):
+        settings = Settings.load(self.root / "missing-config.json")
+        settings.paths.db_path = str(self.db_path)
+        settings.search["max_cards_per_run"] = 1
+
+        first = card("801")
+        second = card("802")
+        self.db.upsert_vacancy(first)
+        self.db.upsert_vacancy(second)
+        self.db.enqueue_candidates([
+            {**first, "_queue_score": 90},
+            {**second, "_queue_score": 80},
+        ])
+
+        fake_searcher = unittest.mock.Mock()
+        fake_searcher._load_vacancy_details.side_effect = lambda item: {
+            **item, "details_loaded": 1, "raw_text": "Полное описание вакансии"
+        }
+        fake_scorer = unittest.mock.Mock()
+        fake_scorer.score.return_value = {"total_score": 77, "dimension_scores": {}}
+
+        with patch("main.HHSearcher", return_value=fake_searcher), patch(
+            "main.VacancyScorer", return_value=fake_scorer
+        ):
+            run_queue_load(settings, self.root / "queue-load.log", "test-queue-load")
+
+        self.assertEqual(fake_searcher._load_vacancy_details.call_count, 1)
+        self.assertEqual(self.db.get_queue_stats()["loaded"], 1)
+        self.assertEqual(self.db.get_queue_stats()["pending"], 1)
+        saved = {item["vacancy_id"]: item for item in self.db.get_all_vacancies()}
+        self.assertEqual(saved["801"]["raw_text"], "Полное описание вакансии")
+        self.assertEqual(saved["801"]["total_score"], 77)
 
     def test_already_loaded_ids_are_not_reinserted_into_the_queue(self):
         settings = Settings.load(self.root / "missing-config.json")
