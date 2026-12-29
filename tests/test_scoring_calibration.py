@@ -215,7 +215,7 @@ class ScoringCalibrationTests(unittest.TestCase):
         self.assertIn("з/п проходит порог Москва/МО", result["reasons"])
         self.assertNotIn("з/п ниже порога Москва/МО", result["reasons"])
 
-    def test_upper_bound_is_used_only_when_lower_bound_is_missing(self):
+    def test_upper_bound_without_lower_bound_is_treated_as_unknown_salary(self):
         result = score_vacancy(
             {
                 "title": "Руководитель проектов",
@@ -227,8 +227,10 @@ class ScoringCalibrationTests(unittest.TestCase):
             },
             self.config,
         )
-        self.assertIn("з/п проходит порог Москва/МО", result["reasons"])
-        self.assertNotIn("[з/п не указана]", result["reasons"])
+        self.assertIn("[указана только верхняя граница: до 210 000]", result["reasons"])
+        self.assertIn("[з/п не указана] (-7)", result["reasons"])
+        self.assertNotIn("з/п проходит порог Москва/МО", result["reasons"])
+        self.assertNotIn("з/п ниже порога Москва/МО", result["reasons"])
 
 
 if __name__ == "__main__":
