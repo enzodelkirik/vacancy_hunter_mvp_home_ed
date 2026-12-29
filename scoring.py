@@ -1056,6 +1056,24 @@ def score_vacancy(vacancy: dict[str, Any], config: Settings, stopwords: set[str]
     )
     high_th = float(config.scoring.get("priority_high", 72))
     med_th = float(config.scoring.get("priority_medium", 52))
+
+    # An unconfirmed mandatory specialist requirement blocks the top priority.
+    # Keep all six dimension scores intact, but cap the composite score so a
+    # strong general match cannot hide a critical qualification gap.
+    unknown_critical = [
+        item for item in critical_statuses
+        if item.get("status") == "unknown" and item.get("code") != "description"
+    ]
+    priority_gate_applied = bool(unknown_critical and total >= high_th)
+    uncapped_total = total
+    if priority_gate_applied:
+        total = min(total, max(0.0, high_th - 0.1))
+        labels = ", ".join(str(item.get("code") or "требование") for item in unknown_critical)
+        critical_warnings.append(
+            "Высокий приоритет ограничен: не подтверждены обязательные критические требования "
+            f"({labels}); требуется ручная проверка."
+        )
+
     priority = "high" if total >= high_th else "medium" if total >= med_th else "low"
     profile_id = int(best_profile[1:])
     profile_name = next(
@@ -1090,7 +1108,8 @@ def score_vacancy(vacancy: dict[str, Any], config: Settings, stopwords: set[str]
         "profile_scores": evidence_scores, "legacy_profile_scores": legacy.get("profile_scores", {}),
         "legacy_best_score": legacy.get("best_score", 0.0),
         "dimension_scores": dimensions, "critical_requirements": critical_statuses,
-        "critical_warnings": critical_warnings, "candidate_evidence_ids": evidence_ids,
+        "critical_warnings": critical_warnings, "priority_gate_applied": priority_gate_applied,
+        "uncapped_total_score": uncapped_total, "candidate_evidence_ids": evidence_ids,
         "selected_candidate_facts": selection.get("selected_facts", []),
         "industry_affinity_reason": industry_note, "reasons": reason_text, "matched_keywords": reason_text,
     }
