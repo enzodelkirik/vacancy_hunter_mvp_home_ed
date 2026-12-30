@@ -111,6 +111,29 @@ class ApplicationSelectorTests(unittest.TestCase):
         )
         self.assertEqual(result["primary_profile"], "P3")
 
+    def test_bare_counterparty_mention_does_not_select_security_profile(self):
+        result = select_candidate_profile(
+            {
+                "title": "Менеджер по договорной работе",
+                "description": (
+                    "Согласование договоров, замечания контрагентов, переговоры "
+                    "и подготовка коммерческих предложений."
+                ),
+            },
+            _registry(),
+        )
+        self.assertEqual(result["primary_profile"], "P4")
+
+    def test_counterparty_risk_phrase_remains_a_security_anchor(self):
+        result = select_candidate_profile(
+            {
+                "title": "Специалист по оценке рисков",
+                "description": "Финансовый анализ, риски контрагентов, английский Intermediate.",
+            },
+            _registry(),
+        )
+        self.assertEqual(result["primary_profile"], "P3")
+
     def test_missing_requirements_are_reported_as_internal_gaps(self):
         result = select_candidate_profile(
             {

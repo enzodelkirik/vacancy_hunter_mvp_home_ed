@@ -885,6 +885,14 @@ def _candidate_evidence_scores(
         str(selection.get("primary_profile") or ""),
         *(str(profile) for profile in selection.get("secondary_profiles", [])),
     }
+    # P3 evidence must match security-specific vacancy topics. General coordination,
+    # subsidiary management, inventory, contract handling, and documentation are
+    # transferable skills, not proof of counterparty screening or security work.
+    p3_evidence_topics = {
+        "counterparty_checks", "due_diligence", "security_coordination",
+    }
+    vacancy_topics = set(selection.get("vacancy_topics") or [])
+    has_explicit_p3_context = bool(vacancy_topics.intersection(p3_evidence_topics))
     for fact in selection.get("selected_facts", []):
         # Broad "event" matching must not turn corporate events into sports experience.
         if str(fact.get("id") or "").startswith("SPORT_") and not has_sport_context:
@@ -894,9 +902,20 @@ def _candidate_evidence_scores(
         weight = float(fact.get("relevance_score") or 0)
         if fact.get("confidence") == "careful":
             weight *= 0.65
+        matched_topics = set(fact.get("matched_topics") or [])
         for profile in fact.get("profiles", []):
-            if profile in scores and profile in selected_profiles:
-                scores[profile] += weight
+            if profile not in scores or profile not in selected_profiles:
+                continue
+            if profile == "P3":
+                has_direct_security_match = bool(matched_topics.intersection(p3_evidence_topics))
+                # Field-inspection experience is supporting P3 evidence only when
+                # the vacancy independently contains an explicit security anchor.
+                has_contextual_inspection_match = (
+                    has_explicit_p3_context and "inspections" in matched_topics
+                )
+                if not (has_direct_security_match or has_contextual_inspection_match):
+                    continue
+            scores[profile] += weight
     result = {code: _dimension_score(points * 2.2) for code, points in scores.items()}
     result.update({str(index): result[f"P{index}"] for index in range(1, 6)})
     return result
