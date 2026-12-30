@@ -73,6 +73,29 @@ class MultidimensionalScoringTests(unittest.TestCase):
         self.assertEqual(result["profile_scores"]["P3"], 0)
         self.assertGreater(result["profile_scores"]["P5"], 0)
 
+    def test_generic_dzo_and_contract_facts_do_not_inflate_security_evidence(self):
+        result = self.score(
+            "Директор службы безопасности",
+            (
+                "Координация дочерних обществ, инвентаризация, реорганизация, "
+                "сбор информации, согласование договоров и замечания контрагентов."
+            ),
+        )
+        self.assertEqual(result["profile_scores"]["P3"], 0)
+        self.assertGreater(result["profile_scores"]["P5"], 0)
+        self.assertEqual(result["best_profile_id"], 5)
+
+    def test_explicit_counterparty_screening_keeps_security_evidence(self):
+        result = self.score(
+            "Руководитель направления проверки контрагентов",
+            (
+                "Проверка контрагентов, due diligence, оценка благонадёжности "
+                "и аффилированности."
+            ),
+        )
+        self.assertGreater(result["profile_scores"]["P3"], 0)
+        self.assertEqual(result["best_profile_id"], 3)
+
     def test_aml_keyword_does_not_create_candidate_experience(self):
         result = self.score(
             "Специалист по комплаенсу",
