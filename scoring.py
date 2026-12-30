@@ -878,6 +878,13 @@ def _candidate_evidence_scores(
     has_sport_context: bool = False,
 ) -> dict[str, float]:
     scores = {f"P{i}": 0.0 for i in range(1, 6)}
+    # A multi-profile fact contributes only to profiles the selector retained
+    # as relevant for this vacancy; otherwise generic operational facts can
+    # inflate unrelated secondary profiles (notably P3).
+    selected_profiles = {
+        str(selection.get("primary_profile") or ""),
+        *(str(profile) for profile in selection.get("secondary_profiles", [])),
+    }
     for fact in selection.get("selected_facts", []):
         # Broad "event" matching must not turn corporate events into sports experience.
         if str(fact.get("id") or "").startswith("SPORT_") and not has_sport_context:
@@ -888,7 +895,7 @@ def _candidate_evidence_scores(
         if fact.get("confidence") == "careful":
             weight *= 0.65
         for profile in fact.get("profiles", []):
-            if profile in scores:
+            if profile in scores and profile in selected_profiles:
                 scores[profile] += weight
     result = {code: _dimension_score(points * 2.2) for code, points in scores.items()}
     result.update({str(index): result[f"P{index}"] for index in range(1, 6)})

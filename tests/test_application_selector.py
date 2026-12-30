@@ -84,6 +84,33 @@ class ApplicationSelectorTests(unittest.TestCase):
         )
         self.assertNotEqual(result["primary_profile"], "P1")
 
+    
+    def test_generic_project_checks_and_risks_do_not_select_security_profile(self):
+        result = select_candidate_profile(
+            {
+                "title": "Заместитель начальника управления",
+                "description": (
+                    "Координация подразделений, управление проектами, проверка "
+                    "исполнения задач, оценка рисков сроков и контроль регламентов."
+                ),
+            },
+            _registry(),
+        )
+        self.assertEqual(result["primary_profile"], "P5")
+
+    def test_explicit_counterparty_screening_still_selects_security_profile(self):
+        result = select_candidate_profile(
+            {
+                "title": "Руководитель направления",
+                "description": (
+                    "Проверка контрагентов, оценка благонадёжности, due diligence "
+                    "и соблюдение требований комплаенса."
+                ),
+            },
+            _registry(),
+        )
+        self.assertEqual(result["primary_profile"], "P3")
+
     def test_missing_requirements_are_reported_as_internal_gaps(self):
         result = select_candidate_profile(
             {

@@ -43,9 +43,15 @@ _SPORT_RE = re.compile(
     r"турнир\w*|соревнован\w*|чемпионат\w*|спартакиад\w*|олимпиад\w*|первенств\w*|матч\w*|трениров\w*)\b",
     re.IGNORECASE,
 )
+# Generic mentions of checks or risks are common in project/operations roles.
+# P3 requires an explicit security, compliance, or counterparty-screening context.
 _SECURITY_RE = re.compile(
     r"безопасност\w*|security|охран\w*|режим\w*|контрагент\w*|"
-    r"due\s+diligence|комплаенс|compliance|провер\w*|риск\w*",
+    r"due\s+diligence|комплаенс|compliance|благонадежност\w*|"
+    r"аффилированност\w*|"
+    r"провер\w*\s+(?:контрагент\w*|кандидат\w*|фл|юл|"
+    r"физическ\w*\s+лиц|юридическ\w*\s+лиц)|"
+    r"(?:служебн\w*|внутренн\w*)\s+провер\w*",
     re.IGNORECASE,
 )
 _FACILITY_RE = re.compile(
@@ -75,7 +81,7 @@ _PROFILE_PATTERNS: dict[str, tuple[tuple[str, int], ...]] = {
         (r"спонсор\w*|партнер\w*|партнёр\w*", 2),
     ),
     "P3": (
-        (r"безопасност\w*|security|охран\w*|режим\w*|контрагент\w*|due\s+diligence|комплаенс|compliance|проверк\w*|риск\w*", 4),
+        (r"безопасност\w*|security|охран\w*|режим\w*|контрагент\w*|due\s+diligence|комплаенс|compliance|благонадежност\w*|аффилированност\w*|провер\w*\s+(?:контрагент\w*|кандидат\w*|фл|юл|физическ\w*\s+лиц|юридическ\w*\s+лиц)|(?:служебн\w*|внутренн\w*)\s+провер\w*", 4),
     ),
     "P4": (
         (r"корпоративн\w*\s+клиент\w*|b2b|key\s+account|account\s+(?:manager|director)|аккаунт|партнер\w*|партнёр\w*|спонсор\w*|продаж\w*", 3),

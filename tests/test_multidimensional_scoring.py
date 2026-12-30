@@ -61,6 +61,18 @@ class MultidimensionalScoringTests(unittest.TestCase):
         self.assertGreater(result["profile_scores"]["P2"], 0)
         self.assertEqual(result["best_profile_id"], 2)
 
+    def test_generic_project_risk_language_does_not_create_security_profile_evidence(self):
+        result = self.score(
+            "Заместитель начальника управления",
+            (
+                "Координация подразделений, управление проектами, проверка "
+                "исполнения задач, оценка рисков сроков и контроль регламентов."
+            ),
+        )
+        self.assertEqual(result["best_profile_id"], 5)
+        self.assertEqual(result["profile_scores"]["P3"], 0)
+        self.assertGreater(result["profile_scores"]["P5"], 0)
+
     def test_aml_keyword_does_not_create_candidate_experience(self):
         result = self.score(
             "Специалист по комплаенсу",
